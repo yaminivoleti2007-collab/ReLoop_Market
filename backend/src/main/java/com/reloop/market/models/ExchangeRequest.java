@@ -1,0 +1,45 @@
+
+package com.reloop.market.models;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+
+import jakarta.persistence.*;
+import lombok.Getter;
+import lombok.Setter;
+import lombok.NoArgsConstructor;
+
+@Entity
+@Table(name = "exchange_requests")
+@Getter
+@Setter
+@NoArgsConstructor
+public class ExchangeRequest {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne
+    @JoinColumn(name = "listing_id", nullable = false)
+    private MaterialListing listing;
+
+    @ManyToOne
+    @JoinColumn(name = "buyer_id", nullable = false)
+    private Users buyer;
+
+    @Column(name = "requested_qty", nullable = false, precision = 12, scale = 2)
+    private BigDecimal requestedQty;
+
+    @Column(name = "proposed_terms", columnDefinition = "TEXT")
+    private String proposedTerms;
+
+    @Column(name = "status", length = 30)
+    private String status = "PENDING";
+
+    @Column(name = "created_at", insertable = false, updatable = false)
+    private LocalDateTime createdAt;
+
+    @Column(name = "updated_at", insertable = false, updatable = false)
+    private LocalDateTime updatedAt;
+}
