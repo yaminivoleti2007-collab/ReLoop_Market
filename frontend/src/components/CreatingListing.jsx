@@ -12,7 +12,9 @@ function CreateListing({ onBack }) {
     quantity: "",
     unit: "kg",
     condition: "",
-    location: ""
+    location: "",
+    pricePerUnit: "",
+    pricingType: "FIXED"
   };
 
   const [formData, setFormData] = useState(initialForm);
@@ -35,10 +37,17 @@ function CreateListing({ onBack }) {
   }, [selectedImages]);
 
   const handleChange = (e) => {
-    setFormData({
-      ...formData,
-      [e.target.name]: e.target.value
-    });
+    const { name, value } = e.target;
+
+    setFormData(previous => ({
+      ...previous,
+      [name]: value,
+      ...(name === "pricingType" && value === "FREE"
+        ? { pricePerUnit: "0" }
+        : name === "pricingType"
+          ? { pricePerUnit: "" }
+          : {})
+    }));
   };
 
   const handleImageChange = (e) => {
@@ -50,11 +59,7 @@ function CreateListing({ onBack }) {
       return;
     }
 
-    const validTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp"
-    ];
+    const validTypes = ["image/jpeg", "image/png", "image/webp"];
 
     const invalidFile = files.find(file =>
       !validTypes.includes(file.type) ||
@@ -79,16 +84,46 @@ function CreateListing({ onBack }) {
     setError("");
 
     try {
-      // First create the material listing
-      const response = await api.post("/listings", {
-        ...formData,
-        quantity: Number(formData.quantity),
-        supplierId: Number(localStorage.getItem("userId"))
-      });
+      const price = Number(formData.pricePerUnit);
+      const quantity = Number(formData.quantity);
+
+      if (!Number.isFinite(price) || price < 0) {
+        setError("Please enter a valid material price.");
+        return;
+      }
+
+      if (!Number.isFinite(quantity) || quantity <= 0) {
+        setError("Please enter a valid quantity.");
+        return;
+      }
+
+      if (formData.pricingType === "FREE" && price !== 0) {
+        setError("Free materials must have a price of ₹0.");
+        return;
+      }
+
+      if (formData.pricingType !== "FREE" && price <= 0) {
+        setError("Please enter a price greater than zero.");
+        return;
+      }
+
+      const listingData = {
+        category: formData.category,
+        description: formData.description,
+        composition: formData.composition,
+        dimensions: formData.dimensions,
+        quantity,
+        unit: formData.unit,
+        condition: formData.condition,
+        location: formData.location,
+        pricePerUnit: price,
+        isPriceNegotiable: formData.pricingType === "NEGOTIABLE"
+      };
+
+      const response = await api.post("/listings", listingData);
 
       const listingId = response.data.id;
 
-      // Then upload images for that listing
       for (const image of selectedImages) {
         const imageData = new FormData();
 
@@ -106,15 +141,13 @@ function CreateListing({ onBack }) {
         );
       }
 
-      setMessage(
-        "Material listing and images uploaded successfully!"
-      );
+      setMessage("Material listing and images uploaded successfully!");
 
       setFormData(initialForm);
       setSelectedImages([]);
 
     } catch (err) {
-      console.error("Listing or image upload failed:", err);
+      console.error("Listing creation failed:", err);
 
       setError(
         err.response?.data?.message ||
@@ -160,12 +193,7 @@ function CreateListing({ onBack }) {
           <h3>Material Information</h3>
 
           <label>Material Category *</label>
-          <select
-            name="category"
-            value={formData.category}
-            onChange={handleChange}
-            required
-          >
+          <select name="category" value={formData.category} onChange={handleChange} required>
             <option value="">Select material category</option>
             <option value="Plastic">Plastic</option>
             <option value="Paper">Paper</option>
@@ -220,12 +248,7 @@ function CreateListing({ onBack }) {
 
             <div>
               <label>Unit *</label>
-              <select
-                name="unit"
-                value={formData.unit}
-                onChange={handleChange}
-                required
-              >
+              <select name="unit" value={formData.unit} onChange={handleChange} required>
                 <option value="kg">Kilograms (kg)</option>
                 <option value="ton">Tonnes</option>
                 <option value="pieces">Pieces</option>
@@ -236,12 +259,7 @@ function CreateListing({ onBack }) {
           </div>
 
           <label>Material Condition *</label>
-          <select
-            name="condition"
-            value={formData.condition}
-            onChange={handleChange}
-            required
-          >
+          <select name="condition" value={formData.condition} onChange={handleChange} required>
             <option value="">Select condition</option>
             <option value="EXCELLENT">Excellent</option>
             <option value="GOOD">Good</option>
@@ -257,6 +275,65 @@ function CreateListing({ onBack }) {
             onChange={handleChange}
             required
           />
+
+          <div className="pricing-section">
+            <h3>Material Pricing</h3>
+            <p>Set the price buyers will see for your material.</p>
+
+            <label>Pricing Type *</label>
+            <select
+              name="pricingType"
+              value={formData.pricingType}
+              onChange={handleChange}
+              required
+            >
+              <option value="FIXED">Fixed Price</option>
+              <option value="NEGOTIABLE">Negotiable Price</option>
+              <option value="FREE">Free Material</option>
+            </select>
+
+            <label>Price per {formData.unit} (₹) *</label>
+            <input
+              type="number"
+              name="pricePerUnit"
+              min={formData.pricingType === "FREE" ? "0" : "0.01"}
+              step="0.01"
+              placeholder="Enter price per unit"
+              value={formData.pricePerUnit}
+              onChange={handleChange}
+              disabled={formData.pricingType === "FREE"}
+              required
+            />
+
+            <p className="pricing-hint">
+              {formData.pricingType === "FREE"
+                ? "This material is free. Buyers will not be charged."
+                : formData.pricingType === "NEGOTIABLE"
+                  ? "Buyers can negotiate this expected price."
+                  : "Buyers will see this fixed price per unit."}
+            </p>
+
+            {formData.quantity && formData.pricePerUnit !== "" && (
+              <div className="estimated-cost">
+                <span>Estimated total material value</span>
+                <strong>
+                  ₹{(
+                    Number(formData.quantity) *
+                    Number(formData.pricePerUnit)
+                  ).toLocaleString("en-IN", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2
+                  })}
+                </strong>
+                <small>
+                  {formData.quantity} {formData.unit} × ₹{formData.pricePerUnit} per {formData.unit}
+                  {formData.pricingType === "NEGOTIABLE"
+                    ? " (negotiable estimate)"
+                    : ""}
+                </small>
+              </div>
+            )}
+          </div>
 
           <div className="image-upload-section">
             <h3>Material Images</h3>

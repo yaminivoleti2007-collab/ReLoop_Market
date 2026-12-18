@@ -23,6 +23,20 @@ public class BusinessProfileController {
             BusinessProfileService businessProfileService) {
         this.businessProfileService = businessProfileService;
     }
+    @PreAuthorize("hasRole('SUPPLIER')")
+    @GetMapping("/me")
+    public BusinessProfileResponse getMyBusinessProfile() {
+
+        try {
+            return convertToResponse(
+                    businessProfileService.getMyBusinessProfile()
+            );
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, e.getMessage()
+            );
+        }
+    }
 
     @GetMapping("/{id}")
     public BusinessProfileResponse getBusinessProfileById(

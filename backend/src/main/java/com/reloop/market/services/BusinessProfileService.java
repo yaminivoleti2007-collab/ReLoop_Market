@@ -90,4 +90,13 @@ public class BusinessProfileService {
 
         return savedProfile;
         }
+    public BusinessProfile getMyBusinessProfile() {
+
+        Users currentUser = authenticatedUserService.getCurrentUser();
+
+        return businessProfileRepository.findByUserId(currentUser.getId())
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "Business profile not found."));
+    }
 }

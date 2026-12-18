@@ -42,6 +42,7 @@ public class ExchangeRequest {
 
     @Column(name = "updated_at", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
+
     @Column(name = "counter_offer_qty", precision = 12, scale = 2)
     private BigDecimal counterOfferQty;
 
@@ -50,4 +51,8 @@ public class ExchangeRequest {
 
     @Column(name = "countered_at")
     private LocalDateTime counteredAt;
+
+    // Supplier's reason for rejecting a request
+    @Column(name = "rejection_reason", columnDefinition = "TEXT")
+    private String rejectionReason;
 }

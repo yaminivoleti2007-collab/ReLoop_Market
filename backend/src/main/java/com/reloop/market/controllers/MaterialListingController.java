@@ -165,22 +165,25 @@ public class MaterialListingController {
     }
 
     // Convert entity into response DTO
-    private MaterialListingResponse convertToResponse(
-            MaterialListing listing) {
 
-        return new MaterialListingResponse(
-                listing.getId(),
-                listing.getSupplier().getId(),
-                listing.getCategory(),
-                listing.getDescription(),
-                listing.getComposition(),
-                listing.getDimensions(),
-                listing.getQuantity(),
-                listing.getUnit(),
-                listing.getCondition(),
-                listing.getLocation(),
-                listing.getStatus(),
-                listing.getCreatedAt()
-        );
-    }
+private MaterialListingResponse convertToResponse(
+        MaterialListing listing) {
+
+    return new MaterialListingResponse(
+            listing.getId(),
+            listing.getSupplier().getId(),
+            listing.getCategory(),
+            listing.getDescription(),
+            listing.getComposition(),
+            listing.getDimensions(),
+            listing.getQuantity(),
+            listing.getUnit(),
+            listing.getCondition(),
+            listing.getLocation(),
+            listing.getPricePerUnit(),
+            listing.getIsPriceNegotiable(),
+            listing.getStatus(),
+            listing.getCreatedAt()
+    );
+}
 }

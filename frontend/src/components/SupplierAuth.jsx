@@ -2,13 +2,16 @@
 import { useState } from "react";
 import "./SupplierAuth.css";
 import api from "../api";
-function SupplierAuth({onLogin}) {
-  const [isLogin, setIsLogin] = useState(true);
+
+function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
+  const [isLogin, setIsLogin] = useState(initialMode === "login");
+  const [loading, setLoading] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
     email: "",
     password: "",
+    role: "SUPPLIER",
     organizationName: "",
     businessType: "Recycling Company",
     serviceArea: "",
@@ -22,53 +25,89 @@ function SupplierAuth({onLogin}) {
   };
 
   const handleSubmit = async (e) => {
-  e.preventDefault();
+    e.preventDefault();
 
-  try {
-    let response;
+    setLoading(true);
 
-    if (isLogin) {
-      response = await api.post("/auth/login", {
-        email: formData.email,
-        password: formData.password,
-      });
-    } else {
-      response = await api.post("/auth/register", {
-        name: formData.name,
-        email: formData.email,
-        password: formData.password,
-        role: "SUPPLIER",
-        organizationName: formData.organizationName,
-        businessType: formData.businessType,
-        serviceArea: formData.serviceArea,
-      });
+    try {
+      if (isLogin) {
+        const response = await api.post("/auth/login", {
+          email: formData.email,
+          password: formData.password,
+        });
+
+        localStorage.setItem("token", response.data.token);
+        localStorage.setItem("userId", response.data.userId);
+        localStorage.setItem("userName", response.data.name);
+        localStorage.setItem("userRole", response.data.role);
+
+        onLogin();
+      } else {
+        const registrationData = {
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
+          role: formData.role,
+        };
+
+        if (formData.role === "SUPPLIER") {
+          registrationData.organizationName = formData.organizationName;
+          registrationData.businessType = formData.businessType;
+          registrationData.serviceArea = formData.serviceArea;
+        }
+
+        await api.post("/auth/register", registrationData);
+
+        alert("Registration successful! Please log in.");
+
+        setIsLogin(true);
+
+        setFormData({
+          name: "",
+          email: formData.email,
+          password: "",
+          role: "SUPPLIER",
+          organizationName: "",
+          businessType: "Recycling Company",
+          serviceArea: "",
+        });
+      }
+    } catch (error) {
+      console.error("Authentication error:", error);
+
+      alert(
+        error.response?.data?.message ||
+        error.response?.data?.detail ||
+        "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
-localStorage.setItem("token", response.data.token);
-localStorage.setItem("userId", response.data.userId);
-localStorage.setItem("userName", response.data.name);
-localStorage.setItem("userRole", response.data.role);
-console.log("Login role from backend:", response.data.role);
-console.log("Full login response:", response.data);if (isLogin) {
-  onLogin();
-} else {
-  alert("Supplier registration successful! Please log in.");
-  setIsLogin(true);
-}
-
-  } catch (error) {
-    console.error("Authentication error:", error);
-
-    alert(
-      error.response?.data?.message ||
-      "Something went wrong. Please try again."
-    );
-  }
-};
+  };
 
   return (
     <div className="auth-page">
       <div className="auth-card">
+
+        {onBackHome && (
+          <button
+            type="button"
+            onClick={onBackHome}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "#24834b",
+              cursor: "pointer",
+              marginBottom: "15px",
+              fontWeight: "600",
+            }}
+          >
+            ← Back to Home
+          </button>
+        )}
+
         <h1>ReLoop Market</h1>
+
         <p className="auth-subtitle">
           Give materials a second life.
         </p>
@@ -92,10 +131,13 @@ console.log("Full login response:", response.data);if (isLogin) {
         </div>
 
         <form onSubmit={handleSubmit}>
+
           {!isLogin && (
             <>
               <label>Full Name</label>
+
               <input
+                type="text"
                 name="name"
                 placeholder="Enter your name"
                 value={formData.name}
@@ -103,39 +145,61 @@ console.log("Full login response:", response.data);if (isLogin) {
                 required
               />
 
-              <label>Organization Name</label>
-              <input
-                name="organizationName"
-                placeholder="Enter organization name"
-                value={formData.organizationName}
+              <label>Register As</label>
+
+              <select
+                name="role"
+                value={formData.role}
                 onChange={handleChange}
                 required
-              />
-
-              <label>Business Type</label>
-              <select
-                name="businessType"
-                value={formData.businessType}
-                onChange={handleChange}
               >
-                <option>Recycling Company</option>
-                <option>Manufacturer</option>
-                <option>Waste Collection</option>
-                <option>Other</option>
+                <option value="SUPPLIER">Supplier</option>
+                <option value="BUYER">Buyer</option>
               </select>
 
-              <label>Service Area</label>
-              <input
-                name="serviceArea"
-                placeholder="Enter your city or area"
-                value={formData.serviceArea}
-                onChange={handleChange}
-                required
-              />
+              {formData.role === "SUPPLIER" && (
+                <>
+                  <label>Organization Name</label>
+
+                  <input
+                    type="text"
+                    name="organizationName"
+                    placeholder="Enter organization name"
+                    value={formData.organizationName}
+                    onChange={handleChange}
+                    required
+                  />
+
+                  <label>Business Type</label>
+
+                  <select
+                    name="businessType"
+                    value={formData.businessType}
+                    onChange={handleChange}
+                  >
+                    <option>Recycling Company</option>
+                    <option>Manufacturer</option>
+                    <option>Waste Collection</option>
+                    <option>Other</option>
+                  </select>
+
+                  <label>Service Area</label>
+
+                  <input
+                    type="text"
+                    name="serviceArea"
+                    placeholder="Enter your city or area"
+                    value={formData.serviceArea}
+                    onChange={handleChange}
+                    required
+                  />
+                </>
+              )}
             </>
           )}
 
           <label>Email Address</label>
+
           <input
             type="email"
             name="email"
@@ -146,6 +210,7 @@ console.log("Full login response:", response.data);if (isLogin) {
           />
 
           <label>Password</label>
+
           <input
             type="password"
             name="password"
@@ -153,12 +218,23 @@ console.log("Full login response:", response.data);if (isLogin) {
             value={formData.password}
             onChange={handleChange}
             required
+            minLength={8}
           />
 
-          <button type="submit" className="submit-btn">
-            {isLogin ? "Login as Supplier" : "Create Supplier Account"}
+          <button
+            type="submit"
+            className="submit-btn"
+            disabled={loading}
+          >
+            {loading
+              ? "Please wait..."
+              : isLogin
+                ? "Login"
+                : "Create Account"}
           </button>
+
         </form>
+
       </div>
     </div>
   );

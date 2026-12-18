@@ -1,17 +1,19 @@
 
 package com.reloop.market.services;
-import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
-import org.springframework.security.access.AccessDeniedException;
 import java.util.List;
 import java.util.Set;
+
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
-import java.math.BigDecimal;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.reloop.market.dto.ExchangeRequestDTO;
+import com.reloop.market.models.ExchangeRequest;
 import com.reloop.market.models.MaterialListing;
 import com.reloop.market.models.Users;
-import com.reloop.market.models.ExchangeRequest;
 import com.reloop.market.repos.ExchangeRequestRepository;
 import com.reloop.market.repos.MaterialListingRepository;
 
@@ -22,6 +24,7 @@ public class ExchangeRequestService {
     private final MaterialListingRepository listingRepository;
     private final AuthenticatedUserService authenticatedUserService;
     private final NotificationService notificationService;
+
     public ExchangeRequestService(
             ExchangeRequestRepository requestRepository,
             MaterialListingRepository listingRepository,
@@ -33,16 +36,26 @@ public class ExchangeRequestService {
         this.notificationService = notificationService;
         this.authenticatedUserService = authenticatedUserService;
     }
+
     public List<ExchangeRequest> getRequestsByListing(Long listingId) {
         return requestRepository.findByListingId(listingId);
     }
+
+    public List<ExchangeRequest> getRequestsForCurrentSupplier() {
+        Users supplier = authenticatedUserService.getCurrentUser();
+
+        return requestRepository.findByListing_Supplier_Id(
+                supplier.getId());
+    }
+
     public List<ExchangeRequest> getRequestsByStatus(String status) {
         return requestRepository.findByStatus(status.toUpperCase());
     }
+
     public ExchangeRequest getRequestById(Long id) {
-        return requestRepository.findById(id)
-                .orElse(null);
+        return requestRepository.findById(id).orElse(null);
     }
+
     @Transactional
     public ExchangeRequest createRequest(ExchangeRequestDTO request) {
 
@@ -84,6 +97,7 @@ public class ExchangeRequestService {
         exchangeRequest.setRequestedQty(quantity);
         exchangeRequest.setProposedTerms(request.getProposedTerms());
         exchangeRequest.setStatus("PENDING");
+
         ExchangeRequest savedRequest =
                 requestRepository.save(exchangeRequest);
 
@@ -95,12 +109,18 @@ public class ExchangeRequestService {
         );
 
         return savedRequest;
-        }
+    }
+
     public List<ExchangeRequest> getRequestsByBuyer(Long buyerId) {
         return requestRepository.findByBuyerId(buyerId);
     }
+
+    // Supplier accepts or rejects a request
     @Transactional
-    public ExchangeRequest updateRequestStatus(Long id, String status) {
+    public ExchangeRequest updateRequestStatus(
+            Long id,
+            String status,
+            String rejectionReason) {
 
         Users currentUser = authenticatedUserService.getCurrentUser();
 
@@ -113,7 +133,7 @@ public class ExchangeRequestService {
 
         if (!request.getListing().getSupplier().getId()
                 .equals(currentUser.getId())) {
-            throw new org.springframework.security.access.AccessDeniedException(
+            throw new AccessDeniedException(
                     "You cannot update another supplier's request.");
         }
 
@@ -122,23 +142,52 @@ public class ExchangeRequestService {
                     "Only pending requests can be updated.");
         }
 
-        if (status == null) {
+        if (status == null || status.isBlank()) {
             throw new IllegalArgumentException("Status is required.");
         }
 
-        String newStatus = status.toUpperCase();
+        String newStatus = status.trim().toUpperCase();
 
         if (!Set.of("ACCEPTED", "REJECTED").contains(newStatus)) {
             throw new IllegalArgumentException("Invalid request status.");
         }
+
+        if ("REJECTED".equals(newStatus)) {
+
+            if (rejectionReason == null || rejectionReason.isBlank()) {
+                throw new IllegalArgumentException(
+                        "Please provide a reason for rejection.");
+            }
+
+            if (rejectionReason.trim().length() < 5) {
+                throw new IllegalArgumentException(
+                        "Rejection reason must contain at least 5 characters.");
+            }
+
+            if (rejectionReason.trim().length() > 1000) {
+                throw new IllegalArgumentException(
+                        "Rejection reason cannot exceed 1000 characters.");
+            }
+
+            request.setRejectionReason(rejectionReason.trim());
+
+        } else {
+            request.setRejectionReason(null);
+        }
+
         request.setStatus(newStatus);
 
         ExchangeRequest savedRequest =
                 requestRepository.save(request);
 
-        String message = newStatus.equals("ACCEPTED")
-                ? "Your exchange request has been accepted by the supplier."
-                : "Your exchange request has been rejected by the supplier.";
+        String message;
+
+        if ("ACCEPTED".equals(newStatus)) {
+            message = "Your exchange request has been accepted by the supplier.";
+        } else {
+            message = "Your exchange request was rejected. Reason: "
+                    + request.getRejectionReason();
+        }
 
         notificationService.createNotification(
                 request.getBuyer().getId(),
@@ -147,7 +196,8 @@ public class ExchangeRequestService {
         );
 
         return savedRequest;
-        }
+    }
+
     public boolean isRequestOwner(Long requestId) {
 
         Users currentUser = authenticatedUserService.getCurrentUser();
@@ -162,6 +212,7 @@ public class ExchangeRequestService {
         return request.getListing().getSupplier().getId()
                 .equals(currentUser.getId());
     }
+
     public boolean isListingOwner(Long listingId) {
 
         Users currentUser = authenticatedUserService.getCurrentUser();
@@ -176,6 +227,7 @@ public class ExchangeRequestService {
         return listing.getSupplier().getId()
                 .equals(currentUser.getId());
     }
+
     @Transactional
     public ExchangeRequest makeCounterOffer(Long id, ExchangeRequestDTO dto) {
 
@@ -218,9 +270,10 @@ public class ExchangeRequestService {
         }
 
         request.setCounterOfferQty(counterQty);
-        request.setCounterOfferTerms(dto.getCounterOfferTerms().trim());
+        request.setCounterOfferTerms(dto.getCounterOfferTerms());
         request.setCounteredAt(LocalDateTime.now());
         request.setStatus("COUNTERED");
+
         ExchangeRequest savedRequest =
                 requestRepository.save(request);
 
@@ -231,7 +284,7 @@ public class ExchangeRequestService {
         );
 
         return savedRequest;
-        }
+    }
 
     @Transactional
     public ExchangeRequest acceptCounterOffer(Long id) {
@@ -264,6 +317,7 @@ public class ExchangeRequestService {
         }
 
         request.setStatus("COUNTER_ACCEPTED");
+
         ExchangeRequest savedRequest =
                 requestRepository.save(request);
 
@@ -274,7 +328,5 @@ public class ExchangeRequestService {
         );
 
         return savedRequest;
-        }
-   
-    
+    }
 }

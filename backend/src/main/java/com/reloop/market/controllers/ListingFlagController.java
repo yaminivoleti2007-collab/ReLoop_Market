@@ -2,6 +2,7 @@
 package com.reloop.market.controllers;
 
 import java.util.List;
+
 import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
@@ -13,6 +14,8 @@ import org.springframework.web.bind.annotation.*;
 import com.reloop.market.dto.ListingFlagRequest;
 import com.reloop.market.dto.ListingFlagResponse;
 import com.reloop.market.models.ListingFlag;
+import com.reloop.market.models.MaterialListing;
+import com.reloop.market.models.Users;
 import com.reloop.market.services.ListingFlagService;
 
 @RestController
@@ -37,8 +40,7 @@ public class ListingFlagController {
                     .body(convertToResponse(saved));
 
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest()
-                    .body(e.getMessage());
+            return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
 
@@ -47,6 +49,15 @@ public class ListingFlagController {
     public List<ListingFlagResponse> getAllFlags() {
 
         return flagService.getAllFlags()
+                .stream()
+                .map(this::convertToResponse)
+                .toList();
+    }
+
+    @GetMapping("/my-reports")
+    public List<ListingFlagResponse> getMyFlags() {
+
+        return flagService.getMyFlags()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();
@@ -112,13 +123,41 @@ public class ListingFlagController {
 
     private ListingFlagResponse convertToResponse(ListingFlag flag) {
 
+        MaterialListing listing = flag.getListing();
+
+        Users reporter = flag.getReporter();
+
+        Users supplier = listing != null
+                ? listing.getSupplier()
+                : null;
+
         return new ListingFlagResponse(
+
+                // Report ID
                 flag.getId(),
-                flag.getListing().getId(),
-                flag.getReporter().getId(),
+
+                // Listing details
+                listing != null ? listing.getId() : null,
+                listing != null ? listing.getCategory() : null,
+                listing != null ? listing.getDescription() : null,
+                listing != null ? listing.getLocation() : null,
+                listing != null ? listing.getPricePerUnit() : null,
+                listing != null ? listing.getUnit() : null,
+
+                // Supplier details
+                supplier != null ? supplier.getId() : null,
+                supplier != null ? supplier.getName() : null,
+
+                // Reporter details
+                reporter != null ? reporter.getId() : null,
+                reporter != null ? reporter.getName() : null,
+
+                // Report information
                 flag.getReason(),
                 flag.getStatus(),
                 flag.getCreatedAt(),
+
+                // Review information
                 flag.getReviewedBy(),
                 flag.getReviewedAt(),
                 flag.getResolutionNotes()

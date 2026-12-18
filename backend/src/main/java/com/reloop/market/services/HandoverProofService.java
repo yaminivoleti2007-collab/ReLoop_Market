@@ -36,92 +36,108 @@ public class HandoverProofService {
         this.authenticatedUserService = authenticatedUserService;
     }
 
-    @Transactional
-    public HandoverProof createProof(HandoverProofRequest request) {
+@Transactional
+public HandoverProof createProof(HandoverProofRequest request) {
 
-        Users currentUser = authenticatedUserService.getCurrentUser();
+    Users currentUser = authenticatedUserService.getCurrentUser();
 
-        Exchange exchange = exchangeRepository
-                .findById(request.getExchangeId())
-                .orElse(null);
+    Exchange exchange = exchangeRepository
+            .findById(request.getExchangeId())
+            .orElse(null);
 
-        if (exchange == null) {
-            throw new IllegalArgumentException("Exchange not found.");
-        }
+    if (exchange == null) {
+        throw new IllegalArgumentException("Exchange not found.");
+    }
 
-        ExchangeRequest exchangeRequest = exchange.getRequest();
+    ExchangeRequest exchangeRequest = exchange.getRequest();
 
-        boolean isBuyer = exchangeRequest.getBuyer().getId()
-                .equals(currentUser.getId());
+    boolean isBuyer = exchangeRequest.getBuyer().getId()
+            .equals(currentUser.getId());
 
-        boolean isSupplier = exchangeRequest.getListing()
-                .getSupplier().getId().equals(currentUser.getId());
+    boolean isSupplier = exchangeRequest.getListing()
+            .getSupplier().getId().equals(currentUser.getId());
 
-        if (!isBuyer && !isSupplier) {
-            throw new AccessDeniedException(
-                    "You are not part of this exchange.");
-        }
+    if (!isBuyer && !isSupplier) {
+        throw new AccessDeniedException(
+                "You are not part of this exchange.");
+    }
 
-        if (proofRepository.existsByExchangeIdAndConfirmedBy(
-                request.getExchangeId(), currentUser.getId())) {
+    if (proofRepository.existsByExchangeIdAndConfirmedBy(
+            request.getExchangeId(), currentUser.getId())) {
+        throw new IllegalArgumentException(
+                "You have already confirmed this handover.");
+    }
+
+    BigDecimal quantity = request.getConfirmedQty();
+
+    if (quantity == null || quantity.signum() <= 0
+            || quantity.compareTo(exchange.getAgreedQty()) > 0) {
+        throw new IllegalArgumentException(
+                "Confirmed quantity must be positive and cannot exceed the agreed quantity.");
+    }
+
+    // Check whether the other participant has already confirmed.
+    List<HandoverProof> existingConfirmations =
+            proofRepository.findByExchangeId(request.getExchangeId());
+
+    if (!existingConfirmations.isEmpty()) {
+        BigDecimal previousQuantity =
+                existingConfirmations.get(0).getConfirmedQty();
+
+        if (quantity.compareTo(previousQuantity) != 0) {
             throw new IllegalArgumentException(
-                    "You have already confirmed this handover.");
+                    "Confirmed quantity does not match the other participant's confirmation.");
         }
+    }
 
-        BigDecimal quantity = request.getConfirmedQty();
+    HandoverProof proof = new HandoverProof();
+    proof.setExchange(exchange);
+    proof.setConfirmedBy(currentUser.getId());
+    proof.setConfirmedRole(isBuyer ? "BUYER" : "SUPPLIER");
+    proof.setConfirmedQty(quantity);
+    proof.setProofUrl(request.getProofUrl());
+    proof.setConfirmedAt(LocalDateTime.now());
 
-        if (quantity == null || quantity.signum() <= 0
-                || quantity.compareTo(exchange.getAgreedQty()) > 0) {
-            throw new IllegalArgumentException(
-                    "Confirmed quantity must be positive and cannot exceed the agreed quantity.");
-        }
+    HandoverProof savedProof = proofRepository.save(proof);
 
-        HandoverProof proof = new HandoverProof();
-        proof.setExchange(exchange);
-        proof.setConfirmedBy(currentUser.getId());
-        proof.setConfirmedRole(isBuyer ? "BUYER" : "SUPPLIER");
-        proof.setConfirmedQty(quantity);
-        proof.setProofUrl(request.getProofUrl());
-        proof.setConfirmedAt(LocalDateTime.now());
+    Long otherUserId = isBuyer
+            ? exchangeRequest.getListing().getSupplier().getId()
+            : exchangeRequest.getBuyer().getId();
 
-        HandoverProof savedProof = proofRepository.save(proof);
-        Long otherUserId = isBuyer
-                ? exchangeRequest.getListing().getSupplier().getId()
-                : exchangeRequest.getBuyer().getId();
+    notificationService.createNotification(
+            otherUserId,
+            currentUser.getName()
+                    + " has confirmed the handover for your exchange.",
+            "HANDOVER_CONFIRMED"
+    );
+
+    List<HandoverProof> confirmations =
+            proofRepository.findByExchangeId(request.getExchangeId());
+
+    if (confirmations.size() == 2) {
+
+        exchange.setStatus("COMPLETED");
+        exchangeRepository.save(exchange);
+
+        Long buyerId = exchangeRequest.getBuyer().getId();
+        Long supplierId = exchangeRequest.getListing()
+                .getSupplier().getId();
 
         notificationService.createNotification(
-                otherUserId,
-                currentUser.getName()
-                        + " has confirmed the handover for your exchange.",
-                "HANDOVER_CONFIRMED"
+                buyerId,
+                "Your exchange has been completed successfully.",
+                "EXCHANGE_COMPLETED"
         );
 
-        List<HandoverProof> confirmations =
-                proofRepository.findByExchangeId(request.getExchangeId());
-
-        if (confirmations.size() == 2) {
-            exchange.setStatus("COMPLETED");
-            exchangeRepository.save(exchange);
-
-            Long buyerId = exchangeRequest.getBuyer().getId();
-            Long supplierId = exchangeRequest.getListing()
-                    .getSupplier().getId();
-
-            notificationService.createNotification(
-                    buyerId,
-                    "Your exchange has been completed successfully.",
-                    "EXCHANGE_COMPLETED"
-            );
-
-            notificationService.createNotification(
-                    supplierId,
-                    "Your exchange has been completed successfully.",
-                    "EXCHANGE_COMPLETED"
-            );
-        }
-
-        return savedProof;
+        notificationService.createNotification(
+                supplierId,
+                "Your exchange has been completed successfully.",
+                "EXCHANGE_COMPLETED"
+        );
     }
+
+    return savedProof;
+}
 
     public HandoverProof getProofById(Long id) {
 
