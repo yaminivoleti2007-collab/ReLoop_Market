@@ -21,7 +21,7 @@ function LandingPage({ onLogin, onRegister }) {
       <nav className="landing-navbar">
         <div className="landing-logo">
           <div className="landing-logo-icon">
-            <Recycle size={27} />
+            <Recycle size={26} strokewidth={2.5}/>
           </div>
           <div>
             <h2>ReLoop</h2>
