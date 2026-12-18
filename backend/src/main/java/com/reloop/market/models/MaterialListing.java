@@ -48,6 +48,12 @@ public class MaterialListing {
     @Column(name = "location", nullable = false, length = 255)
     private String location;
 
+    @Column(name = "price_per_unit", nullable = false, precision = 12, scale = 2)
+    private BigDecimal pricePerUnit = BigDecimal.ZERO;
+
+    @Column(name = "is_price_negotiable", nullable = false)
+    private Boolean isPriceNegotiable = false;
+
     @Column(name = "status", length = 30)
     private String status = "ACTIVE";
 

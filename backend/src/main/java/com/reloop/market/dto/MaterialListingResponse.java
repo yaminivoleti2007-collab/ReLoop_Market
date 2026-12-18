@@ -23,8 +23,10 @@ public class MaterialListingResponse {
     private String dimensions;
     private BigDecimal quantity;
     private String unit;
-    private String conditionGrade;
+    private String condition;
     private String location;
+    private BigDecimal pricePerUnit;
+    private Boolean isPriceNegotiable;
     private String status;
     private LocalDateTime createdAt;
 }

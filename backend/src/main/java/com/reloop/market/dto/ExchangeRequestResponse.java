@@ -1,3 +1,4 @@
+
 package com.reloop.market.dto;
 
 import java.math.BigDecimal;
@@ -22,8 +23,9 @@ public class ExchangeRequestResponse {
     private String status;
     private LocalDateTime createdAt;
 
-    // Supplier counter-offer details
     private BigDecimal counterOfferQty;
     private String counterOfferTerms;
     private LocalDateTime counteredAt;
+
+    private String rejectionReason;
 }

@@ -1,42 +1,74 @@
 
-import { Routes, Route } from 'react-router-dom';
+import { useState } from "react";
 
-import Navbar from './components/Navbar';
-import Hero from './components/Hero';
-import Categories from './components/CategoriesTemp';
-import FeaturedMaterials from './components/FeaturedMaterials';
-import Footer from './components/Footer';
+import LandingPage from "./components/LandingPage";
+import SupplierAuth from "./components/SupplierAuth";
 
-import Login from './pages/Login';
-import SupplierRegister from './pages/SupplierRegister';
-import BuyerRegister from './pages/BuyerRegister';
-import VerifierLogin from './pages/VerifierLogin';
-import Register from './pages/Register';
-
-import './App.css';
-
-function Home() {
-  return (
-    <>
-      <Navbar />
-      <Hero />
-      <Categories />
-      <FeaturedMaterials />
-      <Footer />
-    </>
-  );
-}
+import SupplierDashboard from "./components/SupplierDashboard";
+import VerifierDashboard from "./components/VerifierDashboard";
+import BuyerDashboard from "./components/BuyerDashboard";
 
 function App() {
+  const [isLoggedIn, setIsLoggedIn] = useState(
+    !!localStorage.getItem("token")
+  );
+
+  const [authMode, setAuthMode] = useState("home");
+  const role = localStorage.getItem("userRole");
+
+  const handleLogout = () => {
+    ["token", "userId", "userName", "userRole"].forEach(
+      key => localStorage.removeItem(key)
+    );
+
+    setIsLoggedIn(false);
+    setAuthMode("login");
+  };
+
+  // Logged-in users
+  if (isLoggedIn) {
+
+    if (role === "NETWORK_VERIFIER") {
+      return <VerifierDashboard />;
+    }
+
+    if (role === "SUPPLIER") {
+      return <SupplierDashboard />;
+    }
+
+    if (role === "BUYER") {
+      return <BuyerDashboard />;
+    }
+
+    return (
+      <div style={{ padding: "40px" }}>
+        <h2>Unsupported user role.</h2>
+        <p>Please log in again.</p>
+        <button onClick={handleLogout}>
+          Return to Home
+        </button>
+      </div>
+    );
+  }
+
+  // Login and registration
+  if (authMode !== "home") {
+    return (
+      <SupplierAuth
+        key={authMode}
+        initialMode={authMode}
+        onLogin={() => setIsLoggedIn(true)}
+        onBackHome={() => setAuthMode("home")}
+      />
+    );
+  }
+
+  // First screen: Landing page
   return (
-    <Routes>
-  <Route path="/" element={<Home />} />
-  <Route path="/login" element={<Login />} />
-  <Route path="/register" element={<Register />} />
-  <Route path="/supplier/register" element={<SupplierRegister />} />
-  <Route path="/buyer/register" element={<BuyerRegister />} />
-  <Route path="/verifier/login" element={<VerifierLogin />} />
-</Routes>
+    <LandingPage
+      onLogin={() => setAuthMode("login")}
+      onRegister={() => setAuthMode("register")}
+    />
   );
 }
 

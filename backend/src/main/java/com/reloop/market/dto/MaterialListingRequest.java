@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 
 import lombok.Getter;
@@ -26,10 +27,8 @@ public class MaterialListingRequest {
     @NotBlank(message = "Description is required.")
     private String description;
 
-    // Optional: users may not know exact composition.
     private String composition;
 
-    // Optional: users may not know exact dimensions.
     private String dimensions;
 
     @NotNull(message = "Quantity is required.")
@@ -44,4 +43,10 @@ public class MaterialListingRequest {
 
     @NotBlank(message = "Location is required.")
     private String location;
+
+    @NotNull(message = "Price is required.")
+    @PositiveOrZero(message = "Price cannot be negative.")
+    private BigDecimal pricePerUnit;
+
+    private Boolean isPriceNegotiable = false;
 }
