@@ -53,16 +53,35 @@
   gap: 32px;
 }
 
+
 .landing-nav-links a {
   text-decoration: none;
   color: #53645a;
   font-size: 14px;
   font-weight: 600;
+  position: relative;
+  transition: color 0.3s ease;
+}
+
+.landing-nav-links a::after {
+  content: "";
+  position: absolute;
+  width: 0;
+  height: 2px;
+  bottom: -6px;
+  left: 0;
+  background-color: #21834b;
+  transition: width 0.3s ease;
 }
 
 .landing-nav-links a:hover {
   color: #21834b;
 }
+
+.landing-nav-links a:hover::after {
+  width: 100%;
+}
+
 
 .landing-nav-actions {
   display: flex;
