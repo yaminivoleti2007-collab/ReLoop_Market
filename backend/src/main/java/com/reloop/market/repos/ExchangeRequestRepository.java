@@ -6,7 +6,7 @@ import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 import com.reloop.market.models.ExchangeRequest;
 
-public interface ExchanegRequestRepository
+public interface ExchangeRequestRepository
         extends JpaRepository<ExchangeRequest, Long> {
 
     List<ExchangeRequest> findByBuyerId(Long buyerId);

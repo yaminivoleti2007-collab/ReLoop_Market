@@ -32,4 +32,12 @@ public class BusinessProfile {
 
     @Column(name = "service_area", length = 255)
     private String serviceArea;
+    @Column(name = "verified_by")
+    private Long verifiedBy;
+
+    @Column(name = "verification_reviewed_at")
+    private java.time.LocalDateTime verificationReviewedAt;
+
+    @Column(name = "verification_notes", length = 500)
+    private String verificationNotes;
 }

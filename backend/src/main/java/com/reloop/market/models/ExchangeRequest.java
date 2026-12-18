@@ -42,4 +42,12 @@ public class ExchangeRequest {
 
     @Column(name = "updated_at", insertable = false, updatable = false)
     private LocalDateTime updatedAt;
+    @Column(name = "counter_offer_qty", precision = 12, scale = 2)
+    private BigDecimal counterOfferQty;
+
+    @Column(name = "counter_offer_terms", columnDefinition = "TEXT")
+    private String counterOfferTerms;
+
+    @Column(name = "countered_at")
+    private LocalDateTime counteredAt;
 }

@@ -1,6 +1,7 @@
 
 package com.reloop.market.repos;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -11,4 +12,5 @@ public interface BusinessProfileRepository
 
     Optional<BusinessProfile> findByUserId(Long userId);
 
+    List<BusinessProfile> findByVerificationStatus(String verificationStatus);
 }

@@ -20,19 +20,22 @@ public class HandoverProof {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne
-    @JoinColumn(name = "exchange_id", nullable = false, unique = true)
+    @ManyToOne
+    @JoinColumn(name = "exchange_id", nullable = false)
     private Exchange exchange;
 
-    @Column(name = "supplier_qty", precision = 12, scale = 2)
-    private BigDecimal supplierQty;
+    @Column(name = "confirmed_by", nullable = false)
+    private Long confirmedBy;
 
-    @Column(name = "buyer_qty", precision = 12, scale = 2)
-    private BigDecimal buyerQty;
+    @Column(name = "confirmed_role", nullable = false, length = 20)
+    private String confirmedRole;
+
+    @Column(name = "confirmed_qty", nullable = false, precision = 12, scale = 2)
+    private BigDecimal confirmedQty;
 
     @Column(name = "proof_url", length = 500)
     private String proofUrl;
 
-    @Column(name = "confirmed_at")
+    @Column(name = "confirmed_at", nullable = false)
     private LocalDateTime confirmedAt;
 }

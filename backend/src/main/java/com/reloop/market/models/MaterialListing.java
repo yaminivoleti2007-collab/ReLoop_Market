@@ -43,7 +43,7 @@ public class MaterialListing {
     private String unit;
 
     @Column(name = "condition_grade", nullable = false, length = 30)
-    private String conditionGrade;
+    private String condition;
 
     @Column(name = "location", nullable = false, length = 255)
     private String location;
