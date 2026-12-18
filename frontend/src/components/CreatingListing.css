@@ -1,0 +1,159 @@
+
+.listing-page {
+  min-height: 100vh;
+  background: #f4f7f3;
+  padding: 35px 20px;
+  font-family: Arial, sans-serif;
+}
+
+.listing-container {
+  max-width: 750px;
+  margin: auto;
+}
+
+.back-button {
+  border: none;
+  background: transparent;
+  color: #247448;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-bottom: 25px;
+}
+
+.listing-heading {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 25px;
+}
+
+.listing-icon {
+  background: #dff0e3;
+  padding: 15px;
+  border-radius: 13px;
+  font-size: 28px;
+}
+
+.listing-heading h1 {
+  font-size: 27px;
+  color: #174b32;
+  margin: 0 0 8px;
+}
+
+.listing-heading p {
+  color: #829187;
+  font-size: 13px;
+  margin: 0;
+}
+
+.listing-form {
+  background: white;
+  padding: 32px;
+  border-radius: 15px;
+  box-shadow: 0 5px 25px rgba(20, 60, 35, 0.06);
+}
+
+.listing-form h3 {
+  color: #214a32;
+  margin: 0 0 25px;
+}
+
+.listing-form label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #344c3c;
+  margin: 18px 0 8px;
+}
+
+.listing-form label span {
+  color: #94a197;
+  font-weight: normal;
+}
+
+.listing-form input,
+.listing-form select,
+.listing-form textarea {
+  width: 100%;
+  padding: 12px 13px;
+  border: 1px solid #dce5dd;
+  border-radius: 8px;
+  background: #fcfdfc;
+  font-size: 13px;
+  outline: none;
+  color: #294534;
+}
+
+.listing-form input:focus,
+.listing-form select:focus,
+.listing-form textarea:focus {
+  border-color: #3b9560;
+  box-shadow: 0 0 0 3px rgba(59, 149, 96, 0.1);
+}
+
+.listing-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 18px;
+}
+
+.submit-listing {
+  width: 100%;
+  background: #216b42;
+  color: white;
+  border: none;
+  padding: 15px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 28px;
+}
+
+.submit-listing:hover {
+  background: #174e31;
+}
+
+.submit-listing:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.success-message,
+.error-message {
+  padding: 13px;
+  border-radius: 8px;
+  margin-bottom: 15px;
+  font-size: 13px;
+}
+
+.success-message {
+  background: #e1f5e7;
+  color: #176b3b;
+}
+
+.error-message {
+  background: #ffeded;
+  color: #b42318;
+}
+
+@media (max-width: 550px) {
+  .listing-form {
+    padding: 22px 16px;
+  }
+
+  .form-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .listing-heading h1 {
+    font-size: 21px;
+  }
+}
