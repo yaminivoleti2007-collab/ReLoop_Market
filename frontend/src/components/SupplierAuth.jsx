@@ -3,7 +3,13 @@ import { useState } from "react";
 import "./SupplierAuth.css";
 import api from "../api";
 
-function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
+function SupplierAuth({
+  onLogin,
+  initialMode = "login",
+  initialRole = "SUPPLIER",
+  onBackHome,
+  onBackToRoleSelection,
+}) {
   const [isLogin, setIsLogin] = useState(initialMode === "login");
   const [loading, setLoading] = useState(false);
 
@@ -11,7 +17,7 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
     name: "",
     email: "",
     password: "",
-    role: "SUPPLIER",
+    role: initialRole,
     organizationName: "",
     businessType: "Recycling Company",
     serviceArea: "",
@@ -26,7 +32,6 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
     setLoading(true);
 
     try {
@@ -47,10 +52,10 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
           name: formData.name,
           email: formData.email,
           password: formData.password,
-          role: formData.role,
+          role: initialRole,
         };
 
-        if (formData.role === "SUPPLIER") {
+        if (initialRole === "SUPPLIER") {
           registrationData.organizationName = formData.organizationName;
           registrationData.businessType = formData.businessType;
           registrationData.serviceArea = formData.serviceArea;
@@ -60,17 +65,17 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
 
         alert("Registration successful! Please log in.");
 
-        setIsLogin(true);
-
         setFormData({
           name: "",
           email: formData.email,
           password: "",
-          role: "SUPPLIER",
+          role: initialRole,
           organizationName: "",
           businessType: "Recycling Company",
           serviceArea: "",
         });
+
+        setIsLogin(true);
       }
     } catch (error) {
       console.error("Authentication error:", error);
@@ -93,16 +98,19 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
           <button
             type="button"
             onClick={onBackHome}
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "#24834b",
-              cursor: "pointer",
-              marginBottom: "15px",
-              fontWeight: "600",
-            }}
+            className="back-home-btn"
           >
             ← Back to Home
+          </button>
+        )}
+
+        {!isLogin && onBackToRoleSelection && (
+          <button
+            type="button"
+            onClick={onBackToRoleSelection}
+            className="back-home-btn"
+          >
+            ← Choose another account type
           </button>
         )}
 
@@ -123,12 +131,27 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
 
           <button
             className={!isLogin ? "active" : ""}
-            onClick={() => setIsLogin(false)}
+            onClick={() => {
+              if (isLogin && onBackToRoleSelection) {
+                onBackToRoleSelection();
+              } else {
+                setIsLogin(false);
+              }
+            }}
             type="button"
           >
             Register
           </button>
         </div>
+
+        {!isLogin && (
+          <div className="selected-role-heading">
+            Registering as{" "}
+            <strong>
+              {initialRole === "SUPPLIER" ? "Supplier" : "Buyer"}
+            </strong>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
 
@@ -145,19 +168,7 @@ function SupplierAuth({ onLogin, initialMode = "login", onBackHome }) {
                 required
               />
 
-              <label>Register As</label>
-
-              <select
-                name="role"
-                value={formData.role}
-                onChange={handleChange}
-                required
-              >
-                <option value="SUPPLIER">Supplier</option>
-                <option value="BUYER">Buyer</option>
-              </select>
-
-              {formData.role === "SUPPLIER" && (
+              {initialRole === "SUPPLIER" && (
                 <>
                   <label>Organization Name</label>
 

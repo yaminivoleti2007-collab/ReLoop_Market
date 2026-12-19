@@ -1,4 +1,3 @@
-
 package com.reloop.market.controllers;
 
 import java.util.List;
@@ -23,18 +22,16 @@ public class BusinessProfileController {
             BusinessProfileService businessProfileService) {
         this.businessProfileService = businessProfileService;
     }
+
     @PreAuthorize("hasRole('SUPPLIER')")
     @GetMapping("/me")
     public BusinessProfileResponse getMyBusinessProfile() {
-
         try {
             return convertToResponse(
-                    businessProfileService.getMyBusinessProfile()
-            );
+                    businessProfileService.getMyBusinessProfile());
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, e.getMessage()
-            );
+                    HttpStatus.NOT_FOUND, e.getMessage());
         }
     }
 
@@ -50,16 +47,34 @@ public class BusinessProfileController {
         }
     }
 
+    // Get pending supplier applications
     @PreAuthorize("hasRole('NETWORK_VERIFIER')")
     @GetMapping("/pending")
     public List<BusinessProfileResponse> getPendingProfiles() {
-
         return businessProfileService.getPendingProfiles()
                 .stream()
                 .map(this::convertToResponse)
                 .toList();
     }
 
+    // Get supplier applications by status:
+    // PENDING, VERIFIED, or REJECTED
+    @PreAuthorize("hasRole('NETWORK_VERIFIER')")
+    @GetMapping("/status/{status}")
+    public List<BusinessProfileResponse> getProfilesByStatus(
+            @PathVariable String status) {
+        try {
+            return businessProfileService.getProfilesByStatus(status)
+                    .stream()
+                    .map(this::convertToResponse)
+                    .toList();
+        } catch (IllegalArgumentException e) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, e.getMessage());
+        }
+    }
+
+    // Approve or reject a supplier application
     @PreAuthorize("hasRole('NETWORK_VERIFIER')")
     @PutMapping("/{id}/verification")
     public BusinessProfileResponse reviewBusinessProfile(

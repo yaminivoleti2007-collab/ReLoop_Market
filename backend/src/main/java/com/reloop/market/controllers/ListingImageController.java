@@ -41,7 +41,11 @@ public class ListingImageController {
             @RequestParam("file") MultipartFile file) {
 
         try {
+        	System.out.println("IMAGE UPLOAD ENDPOINT REACHED");
+        	System.out.println("FILE NAME: " + file.getOriginalFilename());
+        	System.out.println("FILE SIZE: " + file.getSize());
             String fileName = imageStorageService.storeImage(file);
+            
 
             String fileUrl =
                     "http://localhost:8080/uploads/listing-images/"
@@ -63,9 +67,10 @@ public class ListingImageController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(e.getMessage());
 
-        } catch (IOException e) {
+        } catch (Exception e) {
+            e.printStackTrace();
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body("Unable to store image.");
+                    .body("Image upload failed: " + e.getMessage());
         }
     }
 

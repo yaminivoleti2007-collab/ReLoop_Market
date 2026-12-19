@@ -1,0 +1,33 @@
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+**/application-local.properties
+**/application-prod.properties
+
+# Java / Spring Boot
+**/target/
+*.class
+*.log
+
+# React / Node
+**/node_modules/
+**/dist/
+**/build/
+npm-debug.log*
+
+# Local uploaded files
+backend/uploads/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+.classpath
+.project
+.settings/
+
+# Operating system files
+.DS_Store
+Thumbs.db

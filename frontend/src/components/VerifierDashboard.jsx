@@ -1,11 +1,10 @@
-
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import {
   CheckCircle, XCircle, Building2, MapPin,
   RefreshCw, LogOut, ShieldCheck, Clock,
   LayoutDashboard, FileCheck2, Search,
   Flag, ClipboardCheck, AlertCircle, Package,
-  IndianRupee, UserRound, CalendarDays
+  UserRound, CalendarDays
 } from "lucide-react";
 
 import api from "../api";
@@ -13,9 +12,12 @@ import "./VerifierDashboard.css";
 
 function VerifierDashboard() {
   const [activeTab, setActiveTab] = useState("applications");
+  const [supplierStatusTab, setSupplierStatusTab] = useState("PENDING");
 
   // Supplier applications
   const [profiles, setProfiles] = useState([]);
+  const [approvedProfiles, setApprovedProfiles] = useState([]);
+  const [rejectedProfiles, setRejectedProfiles] = useState([]);
   const [notes, setNotes] = useState({});
   const [loadingProfiles, setLoadingProfiles] = useState(true);
   const [profileError, setProfileError] = useState("");
@@ -31,55 +33,119 @@ function VerifierDashboard() {
   const [resolutionNotes, setResolutionNotes] = useState({});
   const [processingReportId, setProcessingReportId] = useState(null);
 
-  const fetchPendingProfiles = async () => {
-    setLoadingProfiles(true);
-    setProfileError("");
+  // Fetch all three supplier verification lists
+  const fetchSupplierProfiles = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingProfiles(true);
+      setProfileError("");
+    }
 
     try {
-      const response = await api.get("/business-profiles/pending");
-      setProfiles(Array.isArray(response.data) ? response.data : []);
-    } catch (err) {
-      setProfileError(
-        err.response?.data?.message ||
-        "Unable to load pending supplier applications."
-      );
-    } finally {
-      setLoadingProfiles(false);
-    }
-  };
+      const [pendingResponse, approvedResponse, rejectedResponse] =
+        await Promise.all([
+          api.get("/business-profiles/status/PENDING"),
+          api.get("/business-profiles/status/VERIFIED"),
+          api.get("/business-profiles/status/REJECTED")
+        ]);
 
-  const fetchReports = async () => {
-    setLoadingReports(true);
-    setReportError("");
+      setProfiles(
+        Array.isArray(pendingResponse.data)
+          ? pendingResponse.data
+          : []
+      );
+
+      setApprovedProfiles(
+        Array.isArray(approvedResponse.data)
+          ? approvedResponse.data
+          : []
+      );
+
+      setRejectedProfiles(
+        Array.isArray(rejectedResponse.data)
+          ? rejectedResponse.data
+          : []
+      );
+    } catch (err) {
+      if (!silent) {
+        setProfileError(
+          err.response?.data?.message ||
+          "Unable to load supplier applications."
+        );
+      }
+    } finally {
+      if (!silent) {
+        setLoadingProfiles(false);
+      }
+    }
+  }, []);
+
+  // Fetch listing reports
+  const fetchReports = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoadingReports(true);
+      setReportError("");
+    }
 
     try {
       const response = await api.get("/listing-flags");
-      setReports(Array.isArray(response.data) ? response.data : []);
-    } catch (err) {
-      setReportError(
-        err.response?.data?.message ||
-        "Unable to load listing reports."
+
+      setReports(
+        Array.isArray(response.data) ? response.data : []
       );
+    } catch (err) {
+      if (!silent) {
+        setReportError(
+          err.response?.data?.message ||
+          "Unable to load listing reports."
+        );
+      }
     } finally {
-      setLoadingReports(false);
+      if (!silent) {
+        setLoadingReports(false);
+      }
     }
+  }, []);
+
+  // Manual refresh
+  const refreshDashboard = async () => {
+    await Promise.all([
+      fetchSupplierProfiles(),
+      fetchReports()
+    ]);
   };
 
-  const refreshDashboard = () => {
-    fetchPendingProfiles();
-    fetchReports();
-  };
-
+  // Initial loading
   useEffect(() => {
     refreshDashboard();
   }, []);
+
+  // Background refresh every 15 seconds
+  useEffect(() => {
+    const refreshInBackground = async () => {
+      if (document.visibilityState !== "visible") return;
+
+      await Promise.allSettled([
+        fetchSupplierProfiles(true),
+        fetchReports(true)
+      ]);
+    };
+
+    const intervalId = window.setInterval(
+      refreshInBackground,
+      15000
+    );
+
+    return () => window.clearInterval(intervalId);
+  }, [fetchSupplierProfiles, fetchReports]);
 
   // Supplier verification
   const handleReview = async (profileId, status) => {
     const verificationNotes = (notes[profileId] || "").trim();
 
     if (status === "REJECTED" && !verificationNotes) {
-      setProfileError("Please enter a reason before rejecting an application.");
+      setProfileError(
+        "Please enter a reason before rejecting an application."
+      );
       return;
     }
 
@@ -87,20 +153,27 @@ function VerifierDashboard() {
     setProfileError("");
 
     try {
-      await api.put(`/business-profiles/${profileId}/verification`, {
-        verificationStatus: status,
-        verificationNotes
-      });
-
-      setProfiles(previous =>
-        previous.filter(profile => profile.id !== profileId)
+      await api.put(
+        `/business-profiles/${profileId}/verification`,
+        {
+          verificationStatus: status,
+          verificationNotes
+        }
       );
+
+      setNotes(previous => {
+        const updated = { ...previous };
+        delete updated[profileId];
+        return updated;
+      });
 
       alert(
         status === "VERIFIED"
           ? "Supplier approved successfully!"
           : "Supplier rejected successfully!"
       );
+
+      await fetchSupplierProfiles(true);
     } catch (err) {
       setProfileError(
         err.response?.data?.message ||
@@ -114,14 +187,18 @@ function VerifierDashboard() {
   // Listing report review
   const handleReportStatus = async (reportId, status) => {
     const report = reports.find(item => item.id === reportId);
-
     if (!report) return;
 
     const currentStatus = (report.status || "").toUpperCase();
     const notesText = (resolutionNotes[reportId] || "").trim();
 
-    if (currentStatus === "PENDING" && status !== "UNDER_REVIEW") {
-      setReportError("Start reviewing the report before resolving or rejecting it.");
+    if (
+      currentStatus === "PENDING" &&
+      status !== "UNDER_REVIEW"
+    ) {
+      setReportError(
+        "Start reviewing the report before resolving or rejecting it."
+      );
       return;
     }
 
@@ -129,7 +206,9 @@ function VerifierDashboard() {
       currentStatus === "UNDER_REVIEW" &&
       !["RESOLVED", "REJECTED"].includes(status)
     ) {
-      setReportError("This report can only be resolved or rejected now.");
+      setReportError(
+        "This report can only be resolved or rejected now."
+      );
       return;
     }
 
@@ -137,7 +216,9 @@ function VerifierDashboard() {
       ["RESOLVED", "REJECTED"].includes(status) &&
       notesText.length < 5
     ) {
-      setReportError("Please enter resolution notes of at least 5 characters.");
+      setReportError(
+        "Please enter resolution notes of at least 5 characters."
+      );
       return;
     }
 
@@ -174,6 +255,8 @@ function VerifierDashboard() {
             ? "Report resolved successfully."
             : "Report rejected successfully."
       );
+
+      await fetchReports(true);
     } catch (err) {
       setReportError(
         typeof err.response?.data === "string"
@@ -186,6 +269,7 @@ function VerifierDashboard() {
     }
   };
 
+  // Logout
   const handleLogout = () => {
     [
       "token",
@@ -197,13 +281,21 @@ function VerifierDashboard() {
     window.location.reload();
   };
 
-  const filteredProfiles = profiles.filter(profile =>
-    `${profile.organizationName || ""} ${profile.businessType || ""} ${profile.serviceArea || ""}`
+  // Current supplier list based on selected status
+  const currentProfiles =
+    supplierStatusTab === "PENDING"
+      ? profiles
+      : supplierStatusTab === "VERIFIED"
+        ? approvedProfiles
+        : rejectedProfiles;
+
+  const filteredProfiles = currentProfiles.filter(profile =>
+    `${profile.organizationName || ""} ${profile.businessType || ""} ${profile.serviceArea || ""} ${profile.userId || ""}`
       .toLowerCase()
       .includes(profileSearch.toLowerCase())
   );
 
-  // Search using actual listing and user details
+  // Listing report filtering
   const filteredReports = reports.filter(report => {
     const matchesFilter =
       reportFilter === "ALL" ||
@@ -221,16 +313,21 @@ function VerifierDashboard() {
       report.status
     ].join(" ").toLowerCase();
 
-    return matchesFilter &&
-      searchText.includes(reportSearch.toLowerCase());
+    return (
+      matchesFilter &&
+      searchText.includes(reportSearch.toLowerCase())
+    );
   });
 
+  // Report statistics
   const pendingReports = reports.filter(
-    report => (report.status || "").toUpperCase() === "PENDING"
+    report =>
+      (report.status || "").toUpperCase() === "PENDING"
   ).length;
 
   const underReviewReports = reports.filter(
-    report => (report.status || "").toUpperCase() === "UNDER_REVIEW"
+    report =>
+      (report.status || "").toUpperCase() === "UNDER_REVIEW"
   ).length;
 
   const finalizedReports = reports.filter(
@@ -256,6 +353,12 @@ function VerifierDashboard() {
     return `₹${Number(price).toLocaleString("en-IN")} / ${unit || "unit"}`;
   };
 
+  const getProfileStatusLabel = () => {
+    if (supplierStatusTab === "VERIFIED") return "Approved";
+    if (supplierStatusTab === "REJECTED") return "Rejected";
+    return "Pending";
+  };
+
   return (
     <div className="verifier-layout">
 
@@ -275,7 +378,7 @@ function VerifierDashboard() {
           onClick={() => setActiveTab("applications")}
         >
           <LayoutDashboard size={19} />
-          Supplier Applications
+          Supplier Management
           <span className="sidebar-count">{profiles.length}</span>
         </button>
 
@@ -297,7 +400,10 @@ function VerifierDashboard() {
             </div>
           </div>
 
-          <button className="sidebar-logout" onClick={handleLogout}>
+          <button
+            className="sidebar-logout"
+            onClick={handleLogout}
+          >
             <LogOut size={18} /> Logout
           </button>
         </div>
@@ -307,7 +413,9 @@ function VerifierDashboard() {
 
         <header className="verifier-topbar">
           <div>
-            <span className="breadcrumb">Workspace / Dashboard</span>
+            <span className="breadcrumb">
+              Workspace / Dashboard
+            </span>
             <h1>Network Verifier Dashboard</h1>
           </div>
 
@@ -323,7 +431,9 @@ function VerifierDashboard() {
 
         <section className="welcome-banner">
           <div>
-            <span className="welcome-tag">NETWORK VERIFICATION</span>
+            <span className="welcome-tag">
+              NETWORK VERIFICATION
+            </span>
             <h2>Welcome to your workspace!</h2>
             <p>
               Verify supplier businesses and review reported
@@ -336,6 +446,7 @@ function VerifierDashboard() {
           </div>
         </section>
 
+        {/* DASHBOARD STATISTICS */}
         <section className="stats-grid">
 
           <div className="stat-card">
@@ -343,28 +454,38 @@ function VerifierDashboard() {
               <Clock size={22} />
             </div>
             <div>
-              <span>Supplier Applications</span>
+              <span>Pending Suppliers</span>
               <h2>{profiles.length}</h2>
             </div>
           </div>
 
           <div className="stat-card">
+            <div className="stat-icon verified-icon">
+              <CheckCircle size={22} />
+            </div>
+            <div>
+              <span>Approved Suppliers</span>
+              <h2>{approvedProfiles.length}</h2>
+            </div>
+          </div>
+
+          <div className="stat-card">
             <div className="stat-icon business-icon">
+              <XCircle size={22} />
+            </div>
+            <div>
+              <span>Rejected Suppliers</span>
+              <h2>{rejectedProfiles.length}</h2>
+            </div>
+          </div>
+
+          <div className="stat-card">
+            <div className="stat-icon pending-icon">
               <Flag size={22} />
             </div>
             <div>
               <span>Pending Reports</span>
               <h2>{pendingReports}</h2>
-            </div>
-          </div>
-
-          <div className="stat-card">
-            <div className="stat-icon verified-icon">
-              <ClipboardCheck size={22} />
-            </div>
-            <div>
-              <span>Reports Under Review</span>
-              <h2>{underReviewReports}</h2>
             </div>
           </div>
 
@@ -376,7 +497,7 @@ function VerifierDashboard() {
             onClick={() => setActiveTab("applications")}
           >
             <Building2 size={17} />
-            Supplier Applications
+            Supplier Management
           </button>
 
           <button
@@ -388,19 +509,60 @@ function VerifierDashboard() {
           </button>
         </div>
 
-        {/* SUPPLIER APPLICATIONS */}
+        {/* SUPPLIER MANAGEMENT */}
         {activeTab === "applications" && (
           <section className="applications-section">
 
             <div className="section-heading">
               <div>
-                <h2>Supplier Applications</h2>
-                <p>Review and manage pending business registrations.</p>
+                <h2>Supplier Management</h2>
+                <p>
+                  View supplier applications and their verification status.
+                </p>
               </div>
 
               <div className="application-count">
-                {profiles.length} Pending
+                {currentProfiles.length} {getProfileStatusLabel()}
               </div>
+            </div>
+
+            {/* SUPPLIER STATUS TABS */}
+            <div className="verifier-tabs supplier-status-tabs">
+              <button
+                className={supplierStatusTab === "PENDING" ? "active" : ""}
+                onClick={() => {
+                  setSupplierStatusTab("PENDING");
+                  setProfileSearch("");
+                  setProfileError("");
+                }}
+              >
+                <Clock size={17} />
+                Pending ({profiles.length})
+              </button>
+
+              <button
+                className={supplierStatusTab === "VERIFIED" ? "active" : ""}
+                onClick={() => {
+                  setSupplierStatusTab("VERIFIED");
+                  setProfileSearch("");
+                  setProfileError("");
+                }}
+              >
+                <CheckCircle size={17} />
+                Approved ({approvedProfiles.length})
+              </button>
+
+              <button
+                className={supplierStatusTab === "REJECTED" ? "active" : ""}
+                onClick={() => {
+                  setSupplierStatusTab("REJECTED");
+                  setProfileSearch("");
+                  setProfileError("");
+                }}
+              >
+                <XCircle size={17} />
+                Rejected ({rejectedProfiles.length})
+              </button>
             </div>
 
             <div className="search-box">
@@ -413,83 +575,151 @@ function VerifierDashboard() {
             </div>
 
             {profileError && (
-              <div className="verifier-error">{profileError}</div>
+              <div className="verifier-error">
+                {profileError}
+              </div>
             )}
 
             {loadingProfiles ? (
-              <div className="empty-state">Loading applications...</div>
+              <div className="empty-state">
+                Loading supplier applications...
+              </div>
             ) : filteredProfiles.length === 0 ? (
               <div className="empty-state">
-                <CheckCircle size={45} />
-                <h3>No applications found</h3>
+                {supplierStatusTab === "PENDING" ? (
+                  <Clock size={45} />
+                ) : supplierStatusTab === "VERIFIED" ? (
+                  <CheckCircle size={45} />
+                ) : (
+                  <XCircle size={45} />
+                )}
+
+                <h3>No {getProfileStatusLabel().toLowerCase()} suppliers found</h3>
                 <p>
                   {profileSearch
                     ? "Try another search term."
-                    : "There are currently no pending supplier applications."}
+                    : `There are currently no ${getProfileStatusLabel().toLowerCase()} supplier applications.`}
                 </p>
               </div>
             ) : (
               <div className="application-grid">
                 {filteredProfiles.map(profile => (
-                  <article className="application-card" key={profile.id}>
+                  <article
+                    className="application-card"
+                    key={profile.id}
+                  >
 
                     <div className="application-card-top">
                       <div className="company-icon">
                         <Building2 size={25} />
                       </div>
-                      <span className="pending-badge">
-                        ● Pending Review
+
+                      <span
+                        className={
+                          supplierStatusTab === "PENDING"
+                            ? "pending-badge"
+                            : supplierStatusTab === "VERIFIED"
+                              ? "approved-badge"
+                              : "rejected-badge"
+                        }
+                      >
+                        ● {getProfileStatusLabel()}
                       </span>
                     </div>
 
-                    <h3>{profile.organizationName}</h3>
-                    <p className="business-type">{profile.businessType}</p>
+                    <h3>{profile.organizationName || "Unnamed Organization"}</h3>
+
+                    <p className="business-type">
+                      {profile.businessType || "Business type not provided"}
+                    </p>
 
                     <div className="company-detail">
                       <MapPin size={17} />
-                      <span>{profile.serviceArea || "Not provided"}</span>
+                      <span>
+                        {profile.serviceArea || "Not provided"}
+                      </span>
                     </div>
 
                     <div className="company-detail">
                       <ShieldCheck size={17} />
-                      <span>Supplier ID: {profile.userId}</span>
+                      <span>
+                        Supplier ID: {profile.userId}
+                      </span>
                     </div>
 
-                    <div className="review-area">
-                      <label>Verification Notes</label>
-                      <textarea
-                        value={notes[profile.id] || ""}
-                        onChange={e =>
-                          setNotes(previous => ({
-                            ...previous,
-                            [profile.id]: e.target.value
-                          }))
-                        }
-                        placeholder="Enter review comments..."
-                      />
-                    </div>
+                    {profile.verificationReviewedAt && (
+                      <div className="company-detail">
+                        <CalendarDays size={17} />
+                        <span>
+                          Reviewed: {formatDate(profile.verificationReviewedAt)}
+                        </span>
+                      </div>
+                    )}
 
-                    <div className="review-actions">
-                      <button
-                        className="approve-button"
-                        disabled={processingProfileId === profile.id}
-                        onClick={() => handleReview(profile.id, "VERIFIED")}
-                      >
-                        <CheckCircle size={17} />
-                        {processingProfileId === profile.id
-                          ? "Processing..."
-                          : "Approve"}
-                      </button>
+                    {profile.verifiedBy && (
+                      <div className="company-detail">
+                        <UserRound size={17} />
+                        <span>
+                          Verifier ID: {profile.verifiedBy}
+                        </span>
+                      </div>
+                    )}
 
-                      <button
-                        className="reject-button"
-                        disabled={processingProfileId === profile.id}
-                        onClick={() => handleReview(profile.id, "REJECTED")}
-                      >
-                        <XCircle size={17} />
-                        Reject
-                      </button>
-                    </div>
+                    {profile.verificationNotes && (
+                      <div className="report-resolution">
+                        <strong>
+                          <ClipboardCheck size={16} />
+                          Verification Notes
+                        </strong>
+                        <p>{profile.verificationNotes}</p>
+                      </div>
+                    )}
+
+                    {/* ACTIONS ONLY FOR PENDING APPLICATIONS */}
+                    {supplierStatusTab === "PENDING" && (
+                      <>
+                        <div className="review-area">
+                          <label>Verification Notes</label>
+                          <textarea
+                            value={notes[profile.id] || ""}
+                            onChange={e =>
+                              setNotes(previous => ({
+                                ...previous,
+                                [profile.id]: e.target.value
+                              }))
+                            }
+                            placeholder="Enter review comments..."
+                            disabled={processingProfileId === profile.id}
+                          />
+                        </div>
+
+                        <div className="review-actions">
+                          <button
+                            className="approve-button"
+                            disabled={processingProfileId === profile.id}
+                            onClick={() =>
+                              handleReview(profile.id, "VERIFIED")
+                            }
+                          >
+                            <CheckCircle size={17} />
+                            {processingProfileId === profile.id
+                              ? "Processing..."
+                              : "Approve"}
+                          </button>
+
+                          <button
+                            className="reject-button"
+                            disabled={processingProfileId === profile.id}
+                            onClick={() =>
+                              handleReview(profile.id, "REJECTED")
+                            }
+                          >
+                            <XCircle size={17} />
+                            Reject
+                          </button>
+                        </div>
+                      </>
+                    )}
 
                   </article>
                 ))}
@@ -498,7 +728,7 @@ function VerifierDashboard() {
           </section>
         )}
 
-        {/* ENHANCED LISTING REPORTS */}
+        {/* LISTING REPORTS */}
         {activeTab === "reports" && (
           <section className="applications-section">
 
@@ -559,11 +789,15 @@ function VerifierDashboard() {
             </div>
 
             {reportError && (
-              <div className="verifier-error">{reportError}</div>
+              <div className="verifier-error">
+                {reportError}
+              </div>
             )}
 
             {loadingReports ? (
-              <div className="empty-state">Loading listing reports...</div>
+              <div className="empty-state">
+                Loading listing reports...
+              </div>
             ) : filteredReports.length === 0 ? (
               <div className="empty-state">
                 <FileCheck2 size={45} />
@@ -577,11 +811,18 @@ function VerifierDashboard() {
             ) : (
               <div className="report-grid">
                 {filteredReports.map(report => {
-                  const status = (report.status || "PENDING").toUpperCase();
-                  const isProcessing = processingReportId === report.id;
+                  const status = (
+                    report.status || "PENDING"
+                  ).toUpperCase();
+
+                  const isProcessing =
+                    processingReportId === report.id;
 
                   return (
-                    <article className="report-card enhanced-report-card" key={report.id}>
+                    <article
+                      className="report-card enhanced-report-card"
+                      key={report.id}
+                    >
 
                       <div className="report-card-header">
                         <div>
@@ -591,15 +832,18 @@ function VerifierDashboard() {
                           <h3>
                             {report.listingCategory || "Material Listing"}
                           </h3>
-                          <span>Listing ID: #{report.listingId}</span>
+                          <span>
+                            Listing ID: #{report.listingId}
+                          </span>
                         </div>
 
-                        <span className={`report-status ${getStatusClass(status)}`}>
+                        <span
+                          className={`report-status ${getStatusClass(status)}`}
+                        >
                           {status.replace("_", " ")}
                         </span>
                       </div>
 
-                      {/* MATERIAL DETAILS */}
                       <div className="report-material-panel">
                         <h4>
                           <Package size={17} />
@@ -623,11 +867,13 @@ function VerifierDashboard() {
 
                         <p>
                           <strong>Price:</strong>{" "}
-                          {formatPrice(report.pricePerUnit, report.unit)}
+                          {formatPrice(
+                            report.pricePerUnit,
+                            report.unit
+                          )}
                         </p>
                       </div>
 
-                      {/* SUPPLIER AND REPORTER */}
                       <div className="report-people-grid">
 
                         <div className="report-person">
@@ -658,7 +904,6 @@ function VerifierDashboard() {
 
                       </div>
 
-                      {/* REPORT HISTORY */}
                       <div className="report-details">
                         <p>
                           <CalendarDays size={15} />
@@ -676,7 +921,9 @@ function VerifierDashboard() {
                           <Flag size={16} />
                           Reporter's Complaint
                         </strong>
-                        <p>{report.reason || "No reason provided."}</p>
+                        <p>
+                          {report.reason || "No reason provided."}
+                        </p>
                       </div>
 
                       {report.reviewedAt && (
@@ -702,11 +949,12 @@ function VerifierDashboard() {
                         </div>
                       )}
 
-                      {/* REVIEW ACTIONS */}
                       {!["RESOLVED", "REJECTED"].includes(status) && (
                         <>
                           <div className="review-area">
-                            <label>Verification / Resolution Notes</label>
+                            <label>
+                              Verification / Resolution Notes
+                            </label>
                             <textarea
                               value={resolutionNotes[report.id] || ""}
                               onChange={e =>
@@ -731,11 +979,16 @@ function VerifierDashboard() {
                                 className="review-report-button"
                                 disabled={isProcessing}
                                 onClick={() =>
-                                  handleReportStatus(report.id, "UNDER_REVIEW")
+                                  handleReportStatus(
+                                    report.id,
+                                    "UNDER_REVIEW"
+                                  )
                                 }
                               >
                                 <Clock size={17} />
-                                {isProcessing ? "Processing..." : "Start Review"}
+                                {isProcessing
+                                  ? "Processing..."
+                                  : "Start Review"}
                               </button>
                             )}
 
@@ -745,18 +998,26 @@ function VerifierDashboard() {
                                   className="approve-button"
                                   disabled={isProcessing}
                                   onClick={() =>
-                                    handleReportStatus(report.id, "RESOLVED")
+                                    handleReportStatus(
+                                      report.id,
+                                      "RESOLVED"
+                                    )
                                   }
                                 >
                                   <CheckCircle size={17} />
-                                  {isProcessing ? "Processing..." : "Resolve"}
+                                  {isProcessing
+                                    ? "Processing..."
+                                    : "Resolve"}
                                 </button>
 
                                 <button
                                   className="reject-button"
                                   disabled={isProcessing}
                                   onClick={() =>
-                                    handleReportStatus(report.id, "REJECTED")
+                                    handleReportStatus(
+                                      report.id,
+                                      "REJECTED"
+                                    )
                                   }
                                 >
                                   <XCircle size={17} />

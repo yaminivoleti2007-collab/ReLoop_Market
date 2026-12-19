@@ -1,4 +1,3 @@
-
 package com.reloop.market.models;
 
 import java.math.BigDecimal;
@@ -27,11 +26,29 @@ public class Exchange {
     @Column(name = "agreed_qty", nullable = false, precision = 12, scale = 2)
     private BigDecimal agreedQty;
 
+    @Column(name = "agreed_price_per_unit", precision = 12, scale = 2)
+    private BigDecimal agreedPricePerUnit;
+
     @Column(name = "pickup_slot")
     private LocalDateTime pickupSlot;
 
     @Column(name = "status", length = 30)
     private String status = "SCHEDULED";
+
+    @Column(name = "reschedule_requested_slot")
+    private LocalDateTime rescheduleRequestedSlot;
+
+    @Column(name = "reschedule_reason", length = 1000)
+    private String rescheduleReason;
+
+    @Column(name = "reschedule_status", length = 30)
+    private String rescheduleStatus;
+
+    @Column(name = "cancellation_reason", length = 1000)
+    private String cancellationReason;
+
+    @Column(name = "cancellation_status", length = 30)
+    private String cancellationStatus;
 
     @Column(name = "created_at", insertable = false, updatable = false)
     private LocalDateTime createdAt;

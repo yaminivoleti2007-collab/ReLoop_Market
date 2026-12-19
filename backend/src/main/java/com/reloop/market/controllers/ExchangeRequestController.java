@@ -1,10 +1,7 @@
 
 package com.reloop.market.controllers;
 
-import java.math.BigDecimal;
 import java.util.List;
-
-import jakarta.validation.Valid;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +26,7 @@ public class ExchangeRequestController {
     public ExchangeRequestController(
             ExchangeRequestService requestService,
             AuthenticatedUserService authenticatedUserService) {
+
         this.requestService = requestService;
         this.authenticatedUserService = authenticatedUserService;
     }
@@ -36,12 +34,14 @@ public class ExchangeRequestController {
     @PreAuthorize("hasRole('BUYER')")
     @PostMapping
     public ResponseEntity<?> createRequest(
-            @Valid @RequestBody ExchangeRequestDTO request) {
+            @RequestBody ExchangeRequestDTO request) {
 
         try {
             ExchangeRequest saved = requestService.createRequest(request);
+
             return ResponseEntity.status(HttpStatus.CREATED)
                     .body(convertToResponse(saved));
+
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
@@ -53,6 +53,7 @@ public class ExchangeRequestController {
             @PathVariable Long id) {
 
         Users currentUser = authenticatedUserService.getCurrentUser();
+
         ExchangeRequest request = requestService.getRequestById(id);
 
         if (request == null) {
@@ -153,7 +154,7 @@ public class ExchangeRequestController {
     @PostMapping("/{id}/counter-offer")
     public ResponseEntity<?> makeCounterOffer(
             @PathVariable Long id,
-            @Valid @RequestBody ExchangeRequestDTO dto) {
+            @RequestBody ExchangeRequestDTO dto) {
 
         try {
             ExchangeRequest updated =
@@ -197,6 +198,29 @@ public class ExchangeRequestController {
             return ResponseEntity.badRequest().body(e.getMessage());
         }
     }
+    @PreAuthorize("hasRole('BUYER')")
+    @PostMapping("/{id}/reject-counter-offer")
+    public ResponseEntity<?> rejectCounterOffer(
+            @PathVariable Long id) {
+
+        try {
+            ExchangeRequest updated =
+                    requestService.rejectCounterOffer(id);
+
+            if (updated == null) {
+                return ResponseEntity.notFound().build();
+            }
+
+            return ResponseEntity.ok(convertToResponse(updated));
+
+        } catch (AccessDeniedException e) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(e.getMessage());
+
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        }
+    }
 
     private ExchangeRequestResponse convertToResponse(
             ExchangeRequest request) {
@@ -212,7 +236,10 @@ public class ExchangeRequestController {
                 request.getCounterOfferQty(),
                 request.getCounterOfferTerms(),
                 request.getCounteredAt(),
-                request.getRejectionReason()
+                request.getRejectionReason(),
+                request.getBuyerOfferPrice(),
+                request.getCounterOfferPrice(),
+                request.getAgreedPricePerUnit()
         );
     }
 }

@@ -13,11 +13,25 @@ import org.springframework.web.multipart.MultipartFile;
 @Service
 public class ImageStorageService {
 
-    private final Path uploadDirectory =
+    private final Path listingUploadDirectory =
             Path.of("uploads", "listing-images")
                  .toAbsolutePath().normalize();
 
+    private final Path handoverUploadDirectory =
+            Path.of("uploads", "handover-proofs")
+                 .toAbsolutePath().normalize();
+
     public String storeImage(MultipartFile file) throws IOException {
+        return storeImage(file, listingUploadDirectory);
+    }
+
+    public String storeHandoverImage(MultipartFile file) throws IOException {
+        return storeImage(file, handoverUploadDirectory);
+    }
+
+    private String storeImage(
+            MultipartFile file,
+            Path uploadDirectory) throws IOException {
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Please select an image.");

@@ -52,7 +52,18 @@ public class ExchangeRequest {
     @Column(name = "countered_at")
     private LocalDateTime counteredAt;
 
-    // Supplier's reason for rejecting a request
     @Column(name = "rejection_reason", columnDefinition = "TEXT")
     private String rejectionReason;
+
+    // Buyer's proposed price per unit
+    @Column(name = "buyer_offer_price", precision = 12, scale = 2)
+    private BigDecimal buyerOfferPrice;
+
+    // Supplier's proposed counter price per unit
+    @Column(name = "counter_offer_price", precision = 12, scale = 2)
+    private BigDecimal counterOfferPrice;
+
+    // Final accepted price per unit
+    @Column(name = "agreed_price_per_unit", precision = 12, scale = 2)
+    private BigDecimal agreedPricePerUnit;
 }

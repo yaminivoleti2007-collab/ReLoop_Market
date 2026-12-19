@@ -44,8 +44,7 @@ public class ExchangeRequestService {
     public List<ExchangeRequest> getRequestsForCurrentSupplier() {
         Users supplier = authenticatedUserService.getCurrentUser();
 
-        return requestRepository.findByListing_Supplier_Id(
-                supplier.getId());
+        return requestRepository.findByListing_Supplier_Id(supplier.getId());
     }
 
     public List<ExchangeRequest> getRequestsByStatus(String status) {
@@ -90,12 +89,37 @@ public class ExchangeRequestService {
                     "Requested quantity exceeds available quantity.");
         }
 
+        boolean negotiable = Boolean.TRUE.equals(
+                listing.getIsPriceNegotiable());
+
+        BigDecimal buyerOffer = request.getBuyerOfferPrice();
+
+        if (negotiable) {
+
+            if (buyerOffer == null || buyerOffer.signum() <= 0) {
+                throw new IllegalArgumentException(
+                        "Please enter your proposed price for this negotiable listing.");
+            }
+
+        } else if (buyerOffer != null) {
+
+            throw new IllegalArgumentException(
+                    "This listing has a fixed price. Bargaining is not allowed.");
+        }
+
         ExchangeRequest exchangeRequest = new ExchangeRequest();
 
         exchangeRequest.setListing(listing);
         exchangeRequest.setBuyer(buyer);
         exchangeRequest.setRequestedQty(quantity);
         exchangeRequest.setProposedTerms(request.getProposedTerms());
+        exchangeRequest.setBuyerOfferPrice(buyerOffer);
+
+        if (!negotiable) {
+            exchangeRequest.setAgreedPricePerUnit(
+                    listing.getPricePerUnit());
+        }
+
         exchangeRequest.setStatus("PENDING");
 
         ExchangeRequest savedRequest =
@@ -115,7 +139,6 @@ public class ExchangeRequestService {
         return requestRepository.findByBuyerId(buyerId);
     }
 
-    // Supplier accepts or rejects a request
     @Transactional
     public ExchangeRequest updateRequestStatus(
             Long id,
@@ -172,6 +195,26 @@ public class ExchangeRequestService {
             request.setRejectionReason(rejectionReason.trim());
 
         } else {
+
+            boolean negotiable = Boolean.TRUE.equals(
+                    request.getListing().getIsPriceNegotiable());
+
+            if (negotiable) {
+
+                if (request.getBuyerOfferPrice() == null
+                        || request.getBuyerOfferPrice().signum() <= 0) {
+                    throw new IllegalArgumentException(
+                            "The buyer's price offer is missing.");
+                }
+
+                request.setAgreedPricePerUnit(
+                        request.getBuyerOfferPrice());
+
+            } else {
+                request.setAgreedPricePerUnit(
+                        request.getListing().getPricePerUnit());
+            }
+
             request.setRejectionReason(null);
         }
 
@@ -183,7 +226,8 @@ public class ExchangeRequestService {
         String message;
 
         if ("ACCEPTED".equals(newStatus)) {
-            message = "Your exchange request has been accepted by the supplier.";
+            message = "Your exchange request has been accepted. Agreed price: ₹"
+                    + request.getAgreedPricePerUnit() + " per unit.";
         } else {
             message = "Your exchange request was rejected. Reason: "
                     + request.getRejectionReason();
@@ -252,15 +296,43 @@ public class ExchangeRequestService {
         }
 
         BigDecimal counterQty = dto.getCounterOfferQty();
+        BigDecimal counterPrice = dto.getCounterOfferPrice();
 
-        if (counterQty == null || counterQty.signum() <= 0) {
+        if (counterQty == null && counterPrice == null) {
             throw new IllegalArgumentException(
-                    "Counter-offer quantity must be positive.");
+                    "Please provide a counter-offer quantity or price.");
         }
 
-        if (counterQty.compareTo(request.getListing().getQuantity()) > 0) {
-            throw new IllegalArgumentException(
-                    "Counter-offer quantity exceeds available quantity.");
+        if (counterQty != null) {
+
+            if (counterQty.signum() <= 0) {
+                throw new IllegalArgumentException(
+                        "Counter-offer quantity must be positive.");
+            }
+
+            if (counterQty.compareTo(
+                    request.getListing().getQuantity()) > 0) {
+                throw new IllegalArgumentException(
+                        "Counter-offer quantity exceeds available quantity.");
+            }
+
+            request.setCounterOfferQty(counterQty);
+        }
+
+        if (counterPrice != null) {
+
+            if (counterPrice.signum() <= 0) {
+                throw new IllegalArgumentException(
+                        "Counter-offer price must be positive.");
+            }
+
+            if (!Boolean.TRUE.equals(
+                    request.getListing().getIsPriceNegotiable())) {
+                throw new IllegalArgumentException(
+                        "Price negotiation is not allowed for this listing.");
+            }
+
+            request.setCounterOfferPrice(counterPrice);
         }
 
         if (dto.getCounterOfferTerms() == null
@@ -269,8 +341,7 @@ public class ExchangeRequestService {
                     "Counter-offer terms are required.");
         }
 
-        request.setCounterOfferQty(counterQty);
-        request.setCounterOfferTerms(dto.getCounterOfferTerms());
+        request.setCounterOfferTerms(dto.getCounterOfferTerms().trim());
         request.setCounteredAt(LocalDateTime.now());
         request.setStatus("COUNTERED");
 
@@ -308,12 +379,50 @@ public class ExchangeRequestService {
                     "This request does not have a pending counter-offer.");
         }
 
-        if (request.getCounterOfferQty() == null
-                || request.getCounterOfferQty().signum() <= 0
-                || request.getCounterOfferTerms() == null
-                || request.getCounterOfferTerms().isBlank()) {
+        if ((request.getCounterOfferQty() == null
+                || request.getCounterOfferQty().signum() <= 0)
+                && (request.getCounterOfferPrice() == null
+                || request.getCounterOfferPrice().signum() <= 0)) {
             throw new IllegalArgumentException(
                     "The counter-offer details are incomplete.");
+        }
+
+        // If supplier only countered the price, retain requested quantity.
+        if (request.getCounterOfferQty() == null) {
+            request.setCounterOfferQty(request.getRequestedQty());
+        }
+
+     // Determine the final agreed price.
+        if (request.getCounterOfferPrice() != null) {
+
+            request.setAgreedPricePerUnit(
+                    request.getCounterOfferPrice());
+
+        } else if (Boolean.TRUE.equals(
+                request.getListing().getIsPriceNegotiable())) {
+
+            request.setAgreedPricePerUnit(
+                    request.getBuyerOfferPrice());
+
+        } else {
+
+            request.setAgreedPricePerUnit(
+                    request.getListing().getPricePerUnit());
+        }
+
+        if (request.getAgreedPricePerUnit() == null) {
+
+            if (Boolean.TRUE.equals(
+                    request.getListing().getIsPriceNegotiable())) {
+
+                request.setAgreedPricePerUnit(
+                        request.getBuyerOfferPrice());
+
+            } else {
+
+                request.setAgreedPricePerUnit(
+                        request.getListing().getPricePerUnit());
+            }
         }
 
         request.setStatus("COUNTER_ACCEPTED");
@@ -325,6 +434,40 @@ public class ExchangeRequestService {
                 request.getListing().getSupplier().getId(),
                 "The buyer has accepted your counter-offer.",
                 "COUNTER_ACCEPTED"
+        );
+
+        return savedRequest;
+    }
+    @Transactional
+    public ExchangeRequest rejectCounterOffer(Long id) {
+
+        Users currentUser = authenticatedUserService.getCurrentUser();
+
+        ExchangeRequest request = requestRepository.findById(id)
+                .orElse(null);
+
+        if (request == null) {
+            return null;
+        }
+
+        if (!request.getBuyer().getId().equals(currentUser.getId())) {
+            throw new AccessDeniedException(
+                    "Only the buyer who created this request can reject the counter-offer.");
+        }
+
+        if (!"COUNTERED".equalsIgnoreCase(request.getStatus())) {
+            throw new IllegalArgumentException(
+                    "This request does not have a pending counter-offer.");
+        }
+
+        request.setStatus("REJECTED");
+
+        ExchangeRequest savedRequest = requestRepository.save(request);
+
+        notificationService.createNotification(
+                request.getListing().getSupplier().getId(),
+                "The buyer has rejected your counter-offer for the exchange request.",
+                "COUNTER_REJECTED"
         );
 
         return savedRequest;

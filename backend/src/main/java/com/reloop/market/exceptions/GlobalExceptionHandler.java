@@ -2,15 +2,16 @@
 package com.reloop.market.exceptions;
 
 import java.util.HashMap;
-import org.springframework.dao.DataIntegrityViolationException;
 import java.util.Map;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -48,9 +49,10 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.badRequest().body(error);
     }
-    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+
+    @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, String>> handleResponseStatus(
-            org.springframework.web.server.ResponseStatusException ex) {
+            ResponseStatusException ex) {
 
         Map<String, String> error = new HashMap<>();
         error.put("error", ex.getStatusCode().toString());
@@ -58,6 +60,7 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(ex.getStatusCode()).body(error);
     }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, String>> handleDatabaseConflict(
             DataIntegrityViolationException ex) {
@@ -69,10 +72,15 @@ public class GlobalExceptionHandler {
 
         return ResponseEntity.status(HttpStatus.CONFLICT).body(error);
     }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, String>> handleGeneralException(
             Exception ex) {
 
+        System.err.println("========== BACKEND ERROR ==========");
+        ex.printStackTrace();
+        System.err.println("===================================");
+        ex.printStackTrace();
         Map<String, String> error = new HashMap<>();
         error.put("error", "Internal server error");
         error.put("message", "Something went wrong. Please try again later.");

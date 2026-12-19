@@ -28,4 +28,8 @@ public class ExchangeRequestResponse {
     private LocalDateTime counteredAt;
 
     private String rejectionReason;
+
+    private BigDecimal buyerOfferPrice;
+    private BigDecimal counterOfferPrice;
+    private BigDecimal agreedPricePerUnit;
 }

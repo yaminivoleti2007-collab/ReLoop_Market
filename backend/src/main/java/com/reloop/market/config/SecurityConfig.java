@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -39,10 +40,7 @@ public class SecurityConfig {
             List.of("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
         );
 
-        configuration.setAllowedHeaders(
-            List.of("*")
-        );
-
+        configuration.setAllowedHeaders(List.of("*"));
         configuration.setAllowCredentials(false);
 
         UrlBasedCorsConfigurationSource source =
@@ -67,13 +65,27 @@ public class SecurityConfig {
             )
 
             .authorizeHttpRequests(auth -> auth
+
+                // Public authentication and documentation
                 .requestMatchers(
                     "/api/auth/register",
                     "/api/auth/login",
                     "/swagger-ui/**",
                     "/swagger-ui.html",
                     "/v3/api-docs/**"
-                ).permitAll().requestMatchers(org.springframework.http.HttpMethod.OPTIONS, "/**").permitAll()
+                ).permitAll()
+
+                // Allow uploaded images to be viewed
+                .requestMatchers(
+                    HttpMethod.GET,
+                    "/uploads/listing-images/**",
+                    "/uploads/handover-proofs/**"
+                ).permitAll()
+
+                // Allow browser preflight requests
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+
+                // All other API endpoints remain protected
                 .anyRequest().authenticated()
             )
 

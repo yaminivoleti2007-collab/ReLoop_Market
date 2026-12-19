@@ -29,6 +29,7 @@ function BuyerDashboard() {
   const [activePage, setActivePage] = useState("dashboard");
 
   const [listings, setListings] = useState([]);
+  const [listingImages, setListingImages] = useState({});
   const [loading, setLoading] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState("");
@@ -38,15 +39,24 @@ function BuyerDashboard() {
   const [conditionFilter, setConditionFilter] = useState("ALL");
 
   const [requests, setRequests] = useState([]);
+const [acceptingCounter, setAcceptingCounter] = useState({});
+const [rejectingCounter, setRejectingCounter] = useState({});
 
+const [rescheduleForms, setRescheduleForms] = useState({});
+const [rescheduleSubmitting, setRescheduleSubmitting] = useState({});
+const [cancellationForms, setCancellationForms] = useState({});
+const [cancellationSubmitting, setCancellationSubmitting] = useState({});
   const [exchanges, setExchanges] = useState([]);
   const [exchangesLoading, setExchangesLoading] = useState(false);
   const [exchangesError, setExchangesError] = useState("");
 
   const [handoverProofs, setHandoverProofs] = useState({});
   const [handoverForms, setHandoverForms] = useState({});
-  const [handoverSubmitting, setHandoverSubmitting] = useState({});
-  const [handoverMessages, setHandoverMessages] = useState({});
+const [handoverSubmitting, setHandoverSubmitting] = useState({});
+const [handoverMessages, setHandoverMessages] = useState({});
+
+const [handoverFiles, setHandoverFiles] = useState({});
+const [handoverPreviews, setHandoverPreviews] = useState({});
 
   const [selectedListing, setSelectedListing] = useState(null);
   const [requestedQty, setRequestedQty] = useState("");
@@ -66,11 +76,17 @@ function BuyerDashboard() {
   const [reportsError, setReportsError] = useState("");
 
   const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
+ const unreadCount = notifications.filter(
+  (notification) =>
+    notification.isRead !== true &&
+    String(notification.isRead).toLowerCase() !== "true"
+).length;
+
+const readCount = notifications.length - unreadCount;
   const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [notificationError, setNotificationError] = useState("");
   const [markingRead, setMarkingRead] = useState({});
-
+const [proposedPrice, setProposedPrice] = useState("");
   const userName = localStorage.getItem("userName") || "Buyer";
   const userId = localStorage.getItem("userId");
 
@@ -94,7 +110,8 @@ function BuyerDashboard() {
     profile: "My Profile"
   };
 
-  // Price helpers
+  // PRICE HELPERS
+
   const hasListingPrice = (listing) =>
     listing?.pricePerUnit !== null &&
     listing?.pricePerUnit !== undefined &&
@@ -122,11 +139,55 @@ function BuyerDashboard() {
 
     return `₹${formatCurrency(listing.pricePerUnit)} / ${listing.unit || "unit"}`;
   };
+// FETCH IMAGES FOR EACH LISTING
 
-  // Fetch listings
-  const fetchListings = async () => {
-    setLoading(true);
-    setError("");
+const fetchListingImages = async (listingData) => {
+  try {
+    const results = await Promise.all(
+      listingData.map(async (listing) => {
+        try {
+          const response = await api.get(
+            `/listing-images/listing/${listing.id}`
+          );
+
+          return {
+            listingId: listing.id,
+            images: Array.isArray(response.data)
+              ? response.data
+              : []
+          };
+        } catch (err) {
+          console.error(
+            `Unable to fetch images for listing ${listing.id}:`,
+            err
+          );
+
+          return {
+            listingId: listing.id,
+            images: []
+          };
+        }
+      })
+    );
+
+    const imageMap = {};
+
+    results.forEach((result) => {
+      imageMap[result.listingId] = result.images;
+    });
+
+    setListingImages(imageMap);
+  } catch (err) {
+    console.error("Unable to fetch listing images:", err);
+  }
+};
+  // FETCH LISTINGS
+
+  const fetchListings = async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setError("");
+    }
 
     try {
       const response = await api.get("/listings");
@@ -135,93 +196,136 @@ function BuyerDashboard() {
         ? response.data
         : response.data.content || [];
 
-      setListings(data);
+     setListings(data);
+await fetchListingImages(data);
     } catch (err) {
       console.error("Unable to fetch listings:", err);
 
-      setError(
-        err.response?.data?.message ||
-        err.response?.data?.detail ||
-        "Unable to load materials. Please try again."
-      );
+      if (!silent) {
+        setError(
+          err.response?.data?.message ||
+          err.response?.data?.detail ||
+          "Unable to load materials. Please try again."
+        );
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   };
 
-  // Fetch buyer requests
-  const fetchRequests = async () => {
-    if (!userId) return;
+ 
+const fetchRequests = async () => {
+  if (!userId) return;
 
-    try {
-      const response = await api.get(
-        `/exchange-requests/buyer/${userId}`
-      );
+  try {
+    const response = await api.get(
+      `/exchange-requests/buyer/${userId}`
+    );
 
-      const data = Array.isArray(response.data)
-        ? response.data
-        : response.data.content || [];
+    const data = Array.isArray(response.data)
+      ? response.data
+      : response.data.content || [];
 
-      setRequests(data);
-    } catch (err) {
-      console.error("Unable to fetch requests:", err);
-    }
-  };
+    // Newest requests first
+    data.sort((a, b) =>
+      new Date(b.createdAt || 0) -
+      new Date(a.createdAt || 0)
+    );
 
-  // Fetch buyer reports
-  const fetchMyReports = async () => {
+    setRequests(data);
+
+  } catch (err) {
+    console.error("Unable to fetch requests:", err);
+  }
+};
+
+
+
+// FETCH BUYER REPORTS
+
+const fetchMyReports = async (silent = false) => {
+  if (!silent) {
     setReportsLoading(true);
     setReportsError("");
+  }
 
-    try {
-      const response = await api.get("/listing-flags/my-reports");
+  try {
+    const response = await api.get("/listing-flags/my-reports");
 
-      const data = Array.isArray(response.data)
-        ? response.data
-        : response.data.content || [];
+    const data = Array.isArray(response.data)
+      ? response.data
+      : response.data.content || [];
 
-      setMyReports(data);
-    } catch (err) {
-      console.error("Unable to fetch reports:", err);
+    // Show newest reports first
+    data.sort(
+      (a, b) =>
+        new Date(b.createdAt || 0) -
+        new Date(a.createdAt || 0)
+    );
 
+    setMyReports(data);
+  } catch (err) {
+    console.error("Unable to fetch reports:", err);
+
+    if (!silent) {
       setReportsError(
         typeof err.response?.data === "string"
           ? err.response.data
           : err.response?.data?.message ||
             "Unable to load your reports. Please try again."
       );
-    } finally {
+    }
+  } finally {
+    if (!silent) {
       setReportsLoading(false);
     }
-  };
+  }
+};
 
-  // Fetch notifications
-  const fetchNotifications = async () => {
+
+const fetchNotifications = async (silent = false) => {
+  if (!silent) {
     setNotificationsLoading(true);
     setNotificationError("");
+  }
 
-    try {
-      const response = await api.get("/notifications");
+  try {
+    const response = await api.get("/notifications");
 
-      const data = Array.isArray(response.data)
-        ? response.data
-        : response.data.content || [];
+    const data = Array.isArray(response.data)
+      ? response.data
+      : response.data.content || [];
 
-      setNotifications(data);
-      setUnreadCount(data.filter((item) => !item.isRead).length);
-    } catch (err) {
-      console.error("Unable to fetch notifications:", err);
+    // Newest notifications first
+    data.sort((a, b) =>
+      new Date(b.createdAt || 0) -
+      new Date(a.createdAt || 0)
+    );
 
+    setNotifications(data);
+
+
+  } catch (err) {
+    console.error("Unable to fetch notifications:", err);
+
+    if (!silent) {
       setNotificationError(
         err.response?.data?.message ||
         "Unable to load notifications. Please try again."
       );
-    } finally {
+    }
+  } finally {
+    if (!silent) {
       setNotificationsLoading(false);
     }
-  };
+  }
+};
 
-  // Mark notification as read
+
+  // MARK NOTIFICATION AS READ
+
   const handleMarkAsRead = async (notificationId) => {
     try {
       setMarkingRead((prev) => ({
@@ -238,8 +342,6 @@ function BuyerDashboard() {
             : notification
         )
       );
-
-      setUnreadCount((prev) => Math.max(0, prev - 1));
     } catch (err) {
       console.error("Unable to mark notification as read:", err);
 
@@ -255,163 +357,517 @@ function BuyerDashboard() {
     }
   };
 
-  // Fetch exchanges and proofs
-  const fetchExchanges = async () => {
+
+const fetchExchanges = async (silent = false) => {
+  if (!silent) {
     setExchangesLoading(true);
     setExchangesError("");
+  }
 
-    try {
-      const response = await api.get("/exchanges");
+  try {
+    const response = await api.get("/exchanges");
 
-      const data = Array.isArray(response.data)
-        ? response.data
-        : response.data.content || [];
+    const data = Array.isArray(response.data)
+      ? response.data
+      : response.data.content || [];
 
-      setExchanges(data);
+    // Sort exchanges by status and pickup time.
+    const statusPriority = {
+      SCHEDULED: 1,
+      IN_PROGRESS: 2,
+      COMPLETED: 3,
+      CANCELLED: 4
+    };
 
-      const proofResults = await Promise.all(
-        data.map(async (exchange) => {
-          try {
-            const proofResponse = await api.get(
-              `/handover-proofs/exchange/${exchange.id}`
-            );
+    data.sort((a, b) => {
+      const priorityA =
+        statusPriority[String(a.status || "").toUpperCase()] || 5;
 
-            return {
-              exchangeId: exchange.id,
-              proofs: Array.isArray(proofResponse.data)
-                ? proofResponse.data
-                : []
-            };
-          } catch (err) {
-            console.error(
-              `Unable to fetch proofs for exchange ${exchange.id}:`,
-              err
-            );
+      const priorityB =
+        statusPriority[String(b.status || "").toUpperCase()] || 5;
 
-            return {
-              exchangeId: exchange.id,
-              proofs: []
-            };
-          }
-        })
-      );
+      if (priorityA !== priorityB) {
+        return priorityA - priorityB;
+      }
 
-      const proofMap = {};
+      // Active exchanges: earliest pickup first.
+      if (priorityA <= 2) {
+        return new Date(a.pickupSlot || 0) -
+          new Date(b.pickupSlot || 0);
+      }
 
-      proofResults.forEach((result) => {
-        proofMap[result.exchangeId] = result.proofs;
-      });
+      // Completed/cancelled: newest activity first.
+      return new Date(b.updatedAt || b.createdAt || 0) -
+        new Date(a.updatedAt || a.createdAt || 0);
+    });
 
-      setHandoverProofs(proofMap);
-    } catch (err) {
-      console.error("Unable to fetch exchanges:", err);
+    setExchanges(data);
 
+    // Fetch handover proofs for every exchange.
+    const proofResults = await Promise.all(
+      data.map(async (exchange) => {
+        try {
+          const proofResponse = await api.get(
+            `/handover-proofs/exchange/${exchange.id}`
+          );
+
+          return {
+            exchangeId: exchange.id,
+            proofs: Array.isArray(proofResponse.data)
+              ? proofResponse.data
+              : []
+          };
+        } catch (err) {
+          console.error(
+            `Unable to fetch proofs for exchange ${exchange.id}:`,
+            err
+          );
+
+          return {
+            exchangeId: exchange.id,
+            proofs: []
+          };
+        }
+      })
+    );
+
+    const proofMap = {};
+
+    proofResults.forEach((result) => {
+      proofMap[result.exchangeId] = result.proofs;
+    });
+
+    setHandoverProofs(proofMap);
+
+  } catch (err) {
+    console.error("Unable to fetch exchanges:", err);
+
+    if (!silent) {
       setExchangesError(
         typeof err.response?.data === "string"
           ? err.response.data
           : err.response?.data?.message ||
             "Unable to load your exchanges. Please try again."
       );
-    } finally {
+    }
+  } finally {
+    if (!silent) {
       setExchangesLoading(false);
     }
-  };
+  }
+};
 
-  // Handover confirmation
-  const handleHandoverConfirm = async (exchangeId) => {
-    const form = handoverForms[exchangeId] || {};
-    const quantity = Number(form.confirmedQty);
+
+  // SUBMIT MATERIAL REQUEST
+
+  const handleRequestSubmit = async (e) => {
+    e.preventDefault();
+
+    if (!userId) {
+      setRequestError(
+        "Your login session is missing. Please log in again."
+      );
+      return;
+    }
+
+    const quantity = Number(requestedQty);
 
     if (!quantity || quantity <= 0) {
-      setHandoverMessages((prev) => ({
-        ...prev,
-        [exchangeId]: {
-          type: "error",
-          text: "Enter a valid confirmed quantity."
-        }
-      }));
+      setRequestError("Please enter a valid quantity.");
       return;
     }
 
-    const exchange = exchanges.find(
-      (item) => String(item.id) === String(exchangeId)
+    if (quantity > Number(selectedListing.quantity)) {
+      setRequestError(
+        "Requested quantity cannot exceed available quantity."
+      );
+      return;
+    }
+
+    if (!proposedTerms.trim()) {
+      setRequestError("Please enter your proposed terms.");
+      return;
+    }
+    if (
+  selectedListing.isPriceNegotiable === true &&
+  (!proposedPrice || Number(proposedPrice) <= 0)
+) {
+  setRequestError("Please enter a valid proposed price.");
+  return;
+}
+
+    setSubmitting(true);
+    setRequestError("");
+    setRequestSuccess("");
+
+    try {
+     const response = await api.post("/exchange-requests", {
+  listingId: Number(selectedListing.id),
+  buyerId: Number(userId),
+  requestedQty: quantity,
+  proposedTerms: proposedTerms.trim(),
+  buyerOfferPrice:
+    selectedListing.isPriceNegotiable === true
+      ? Number(proposedPrice)
+      : null
+});
+
+      if (response.data) {
+        setRequests((prev) => [
+          response.data,
+          ...prev.filter(
+            (item) => item.id !== response.data.id
+          )
+        ]);
+      }
+
+      setRequestSuccess(
+        "Your material request was submitted successfully!"
+      );
+
+      setSelectedListing(null);
+      setRequestedQty("");
+      setProposedTerms("");
+
+      await Promise.allSettled([
+        fetchRequests(),
+        fetchNotifications(),
+        fetchListings(true)
+      ]);
+
+      setActivePage("requests");
+    } catch (err) {
+      console.error("Unable to submit material request:", err);
+
+      setRequestError(
+        typeof err.response?.data === "string"
+          ? err.response.data
+          : err.response?.data?.message ||
+            err.response?.data?.detail ||
+            "Unable to submit your request. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+// ACCEPT SUPPLIER COUNTER-OFFER
+
+const handleAcceptCounterOffer = async (requestId) => {
+  if (!window.confirm("Do you want to accept this supplier counter-offer?")) {
+    return;
+  }
+
+  setAcceptingCounter((prev) => ({
+    ...prev,
+    [requestId]: true
+  }));
+
+  try {
+    await api.post(
+      `/exchange-requests/${requestId}/accept-counter-offer`
     );
 
-    if (exchange && quantity > Number(exchange.agreedQty)) {
-      setHandoverMessages((prev) => ({
-        ...prev,
-        [exchangeId]: {
-          type: "error",
-          text: "Confirmed quantity cannot exceed the agreed quantity."
-        }
-      }));
-      return;
-    }
+    alert("Supplier counter-offer accepted successfully!");
 
-    setHandoverSubmitting((prev) => ({
+    await Promise.allSettled([
+      fetchRequests(),
+      fetchNotifications(),
+      fetchExchanges()
+    ]);
+  } catch (err) {
+    console.error("Unable to accept counter-offer:", err);
+
+    alert(
+      err.response?.data?.message ||
+      err.response?.data?.detail ||
+      "Unable to accept the counter-offer. Please try again."
+    );
+  } finally {
+    setAcceptingCounter((prev) => ({
       ...prev,
-      [exchangeId]: true
+      [requestId]: false
+    }));
+  }
+};
+  // REJECT SUPPLIER COUNTER-OFFER
+
+const handleRejectCounterOffer = async (requestId) => {
+  if (!window.confirm("Are you sure you want to reject this counter-offer?")) {
+    return;
+  }
+
+  setRejectingCounter((prev) => ({
+    ...prev,
+    [requestId]: true
+  }));
+
+  try {
+    await api.post(
+      `/exchange-requests/${requestId}/reject-counter-offer`
+    );
+
+    alert("Counter-offer rejected successfully.");
+
+    await Promise.allSettled([
+      fetchRequests(),
+      fetchNotifications()
+    ]);
+  } catch (err) {
+    console.error("Unable to reject counter-offer:", err);
+
+    alert(
+      err.response?.data?.message ||
+      err.response?.data ||
+      "Unable to reject the counter-offer."
+    );
+  } finally {
+    setRejectingCounter((prev) => ({
+      ...prev,
+      [requestId]: false
+    }));
+  }
+};
+
+
+// REQUEST EXCHANGE RESCHEDULE
+
+const handleRequestReschedule = async (exchangeId) => {
+  const form = rescheduleForms[exchangeId] || {};
+
+  if (!form.requestedPickupSlot || !form.reason?.trim()) {
+    alert("Please select a new pickup time and enter a reason.");
+    return;
+  }
+
+  if (new Date(form.requestedPickupSlot) <= new Date()) {
+    alert("The requested pickup time must be in the future.");
+    return;
+  }
+
+  if (form.reason.trim().length < 5) {
+    alert("Please provide a reason of at least 5 characters.");
+    return;
+  }
+
+  setRescheduleSubmitting((prev) => ({
+    ...prev,
+    [exchangeId]: true
+  }));
+
+  try {
+    await api.post(`/exchanges/${exchangeId}/reschedule`, {
+      requestedPickupSlot: form.requestedPickupSlot,
+      reason: form.reason.trim()
+    });
+
+    alert("Reschedule request sent to the supplier.");
+
+    setRescheduleForms((prev) => ({
+      ...prev,
+      [exchangeId]: {}
     }));
 
+    await Promise.allSettled([
+      fetchExchanges(),
+      fetchNotifications()
+    ]);
+  } catch (err) {
+    console.error("Reschedule request failed:", err);
+
+    alert(
+      err.response?.data?.message ||
+      err.response?.data ||
+      "Unable to request rescheduling."
+    );
+  } finally {
+    setRescheduleSubmitting((prev) => ({
+      ...prev,
+      [exchangeId]: false
+    }));
+  }
+};
+
+
+// REQUEST EXCHANGE CANCELLATION
+
+const handleRequestCancellation = async (exchangeId) => {
+  const form = cancellationForms[exchangeId] || {};
+
+  if (!form.reason?.trim() || form.reason.trim().length < 5) {
+    alert("Please provide a cancellation reason of at least 5 characters.");
+    return;
+  }
+
+  if (!window.confirm("Send this cancellation request to the supplier?")) {
+    return;
+  }
+
+  setCancellationSubmitting((prev) => ({
+    ...prev,
+    [exchangeId]: true
+  }));
+
+  try {
+    await api.post(`/exchanges/${exchangeId}/cancellation`, {
+      reason: form.reason.trim()
+    });
+
+    alert("Cancellation request sent to the supplier.");
+
+    setCancellationForms((prev) => ({
+      ...prev,
+      [exchangeId]: {}
+    }));
+
+    await Promise.allSettled([
+      fetchExchanges(),
+      fetchNotifications()
+    ]);
+  } catch (err) {
+    console.error("Cancellation request failed:", err);
+
+    alert(
+      err.response?.data?.message ||
+      err.response?.data ||
+      "Unable to request cancellation."
+    );
+  } finally {
+    setCancellationSubmitting((prev) => ({
+      ...prev,
+      [exchangeId]: false
+    }));
+  }
+};
+
+// HANDOVER CONFIRMATION
+
+const handleHandoverConfirm = async (exchangeId) => {
+  const form = handoverForms[exchangeId] || {};
+  const selectedFile = handoverFiles[exchangeId];
+  const quantity = Number(form.confirmedQty);
+
+  if (!form.confirmedQty || !Number.isFinite(quantity) || quantity <= 0) {
     setHandoverMessages((prev) => ({
+      ...prev,
+      [exchangeId]: {
+        type: "error",
+        text: "Enter a valid confirmed quantity."
+      }
+    }));
+    return;
+  }
+
+  const exchange = exchanges.find(
+    (item) => String(item.id) === String(exchangeId)
+  );
+
+  if (exchange && quantity > Number(exchange.agreedQty)) {
+    setHandoverMessages((prev) => ({
+      ...prev,
+      [exchangeId]: {
+        type: "error",
+        text: "Confirmed quantity cannot exceed the agreed quantity."
+      }
+    }));
+    return;
+  }
+
+  setHandoverSubmitting((prev) => ({
+    ...prev,
+    [exchangeId]: true
+  }));
+
+  setHandoverMessages((prev) => ({
+    ...prev,
+    [exchangeId]: null
+  }));
+
+  try {
+    let proofUrl = null;
+
+    // Upload the selected photograph first.
+    if (selectedFile) {
+      const formData = new FormData();
+      formData.append("file", selectedFile);
+
+      const uploadResponse = await api.post(
+        "/handover-proofs/upload",
+        formData
+      );
+
+      proofUrl = uploadResponse.data.proofUrl;
+    }
+
+    // Save the buyer's handover confirmation.
+    await api.post("/handover-proofs", {
+      exchangeId: Number(exchangeId),
+      confirmedQty: quantity,
+      proofUrl
+    });
+
+    setHandoverMessages((prev) => ({
+      ...prev,
+      [exchangeId]: {
+        type: "success",
+        text: "Your handover confirmation and photo were submitted successfully!"
+      }
+    }));
+
+    setHandoverForms((prev) => ({
+      ...prev,
+      [exchangeId]: {
+        confirmedQty: "",
+        proofUrl: ""
+      }
+    }));
+
+    setHandoverFiles((prev) => ({
       ...prev,
       [exchangeId]: null
     }));
 
-    try {
-      await api.post("/handover-proofs", {
-        exchangeId: Number(exchangeId),
-        confirmedQty: quantity,
-        proofUrl: form.proofUrl?.trim() || null
-      });
+    setHandoverPreviews((prev) => ({
+      ...prev,
+      [exchangeId]: ""
+    }));
 
-      setHandoverMessages((prev) => ({
-        ...prev,
-        [exchangeId]: {
-          type: "success",
-          text: "Your handover confirmation was submitted successfully!"
-        }
-      }));
+    await Promise.allSettled([
+      fetchExchanges(),
+      fetchNotifications()
+    ]);
 
-      setHandoverForms((prev) => ({
-        ...prev,
-        [exchangeId]: {
-          confirmedQty: "",
-          proofUrl: ""
-        }
-      }));
+  } catch (err) {
+    console.error("Handover confirmation failed:", err);
 
-      await fetchExchanges();
-      await fetchNotifications();
-    } catch (err) {
-      console.error("Handover confirmation failed:", err);
+    const message =
+      typeof err.response?.data === "string"
+        ? err.response.data
+        : err.response?.data?.message ||
+          "Unable to submit confirmation. Please try again.";
 
-      const message =
-        typeof err.response?.data === "string"
-          ? err.response.data
-          : err.response?.data?.message ||
-            "Unable to submit confirmation. Please try again.";
+    setHandoverMessages((prev) => ({
+      ...prev,
+      [exchangeId]: {
+        type: "error",
+        text: message
+      }
+    }));
 
-      setHandoverMessages((prev) => ({
-        ...prev,
-        [exchangeId]: {
-          type: "error",
-          text: message
-        }
-      }));
-    } finally {
-      setHandoverSubmitting((prev) => ({
-        ...prev,
-        [exchangeId]: false
-      }));
-    }
-  };
+  } finally {
+    setHandoverSubmitting((prev) => ({
+      ...prev,
+      [exchangeId]: false
+    }));
+  }
+};
 
-  // Report form
+  // REPORT FORM
+
   const openReportForm = (listing) => {
     setReportListing(listing);
     setReportReason("");
     setReportError("");
+    setProposedPrice("");
     setReportMessage("");
   };
 
@@ -421,15 +877,19 @@ function BuyerDashboard() {
     setReportListing(null);
     setReportReason("");
     setReportError("");
+    setProposedPrice("");
     setReportMessage("");
   };
 
-  // Submit listing report
+  // SUBMIT LISTING REPORT
+
   const handleReportSubmit = async (e) => {
     e.preventDefault();
 
     if (!userId) {
-      setReportError("Your login session is missing. Please log in again.");
+      setReportError(
+        "Your login session is missing. Please log in again."
+      );
       return;
     }
 
@@ -454,8 +914,11 @@ function BuyerDashboard() {
         "Your report has been submitted successfully. Our network verifier will review it."
       );
 
-      await fetchMyReports();
-      await fetchNotifications();
+      await Promise.allSettled([
+        fetchMyReports(),
+        fetchNotifications()
+      ]);
+
       setActivePage("reports");
     } catch (err) {
       console.error("Unable to submit listing report:", err);
@@ -472,7 +935,8 @@ function BuyerDashboard() {
     }
   };
 
-  // Fetch data when page changes
+  // FETCH DATA WHEN PAGE CHANGES
+
   useEffect(() => {
     if (activePage === "browse" || activePage === "dashboard") {
       fetchListings();
@@ -502,15 +966,44 @@ function BuyerDashboard() {
     }
   }, [activePage]);
 
+  // INITIAL NOTIFICATION LOAD
+
   useEffect(() => {
     fetchNotifications();
   }, []);
 
-  // Request form
+  // AUTOMATIC BACKGROUND REFRESH EVERY 15 SECONDS
+
+  useEffect(() => {
+    if (!userId) return;
+
+    const refreshBuyerDashboard = async () => {
+      if (document.visibilityState !== "visible") return;
+
+      await Promise.allSettled([
+        fetchListings(true),
+        fetchRequests(),
+        fetchExchanges(true),
+        fetchMyReports(true),
+        fetchNotifications(true)
+      ]);
+    };
+
+    const intervalId = window.setInterval(
+      refreshBuyerDashboard,
+      15000
+    );
+
+    return () => window.clearInterval(intervalId);
+  }, [userId]);
+
+  // REQUEST FORM
+
   const openRequestForm = (listing) => {
     setSelectedListing(listing);
     setRequestedQty("");
     setProposedTerms("");
+    setProposedPrice("");
     setRequestError("");
     setRequestSuccess("");
   };
@@ -524,78 +1017,8 @@ function BuyerDashboard() {
     setRequestError("");
   };
 
+  // LOGOUT
 
-  // Submit exchange request
-  const handleRequestSubmit = async (e) => {
-    e.preventDefault();
-
-    if (!userId) {
-      setRequestError("Your login session is missing. Please log in again.");
-      return;
-    }
-
-    const quantity = Number(requestedQty);
-    const availableQuantity = Number(selectedListing?.quantity);
-
-    if (!quantity || quantity <= 0) {
-      setRequestError("Enter a valid quantity greater than zero.");
-      return;
-    }
-
-    if (
-      Number.isFinite(availableQuantity) &&
-      quantity > availableQuantity
-    ) {
-      setRequestError(
-        `Requested quantity cannot exceed the available quantity of ${availableQuantity}.`
-      );
-      return;
-    }
-
-    if (!proposedTerms.trim()) {
-      setRequestError("Please enter your proposed terms.");
-      return;
-    }
-
-    const requestData = {
-      listingId: selectedListing.id,
-      buyerId: Number(userId),
-      requestedQty: quantity,
-      proposedTerms: proposedTerms.trim()
-    };
-
-    setSubmitting(true);
-    setRequestError("");
-
-    try {
-      await api.post("/exchange-requests", requestData);
-
-      setSelectedListing(null);
-      setRequestedQty("");
-      setProposedTerms("");
-
-      await fetchRequests();
-      await fetchListings();
-      await fetchNotifications();
-
-      setRequestSuccess("Your material request was submitted successfully!");
-      setActivePage("requests");
-    } catch (err) {
-      console.error("Unable to submit request:", err);
-
-      setRequestError(
-        typeof err.response?.data === "string"
-          ? err.response.data
-          : err.response?.data?.message ||
-            err.response?.data?.detail ||
-            "Unable to submit your request. Please try again."
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // Logout
   const handleLogout = () => {
     localStorage.removeItem("token");
     localStorage.removeItem("userId");
@@ -604,7 +1027,8 @@ function BuyerDashboard() {
     window.location.reload();
   };
 
-  // Filters
+  // FILTERS
+
   const filteredListings = listings.filter((listing) => {
     const search = searchTerm.toLowerCase().trim();
 
@@ -622,9 +1046,12 @@ function BuyerDashboard() {
       locationFilter === "ALL" ||
       listing.location === locationFilter;
 
+    const condition =
+      listing.conditionGrade || listing.condition;
+
     const matchesCondition =
       conditionFilter === "ALL" ||
-      listing.condition?.toLowerCase() === conditionFilter.toLowerCase();
+      condition?.toLowerCase() === conditionFilter.toLowerCase();
 
     return (
       matchesSearch &&
@@ -642,7 +1069,9 @@ function BuyerDashboard() {
 
   const conditions = [
     ...new Set(
-      listings.map((listing) => listing.condition).filter(Boolean)
+      listings
+        .map((listing) => listing.conditionGrade || listing.condition)
+        .filter(Boolean)
     )
   ];
 
@@ -684,7 +1113,15 @@ function BuyerDashboard() {
       ? Number(requestedQty) * Number(selectedListing.pricePerUnit)
       : null;
 
-  return (
+ // Hide requests that have already become exchanges.
+// They are displayed under My Exchanges instead.
+const visibleRequests = requests.filter((request) => {
+  return !exchanges.some(
+    (exchange) =>
+      Number(exchange.requestId) === Number(request.id)
+  );
+});
+      return (
     <div className="buyer-layout">
       <aside className="buyer-sidebar">
         <div className="buyer-brand">
@@ -764,6 +1201,7 @@ function BuyerDashboard() {
           <h1>{pageTitles[activePage]}</h1>
 
           {/* DASHBOARD */}
+
           {activePage === "dashboard" && (
             <div className="buyer-dashboard-home">
               <div className="buyer-empty-state">
@@ -861,7 +1299,8 @@ function BuyerDashboard() {
             </div>
           )}
 
-          {/* BROWSE */}
+          {/* BROWSE MATERIALS */}
+
           {activePage === "browse" && (
             <div className="buyer-browse">
               <div className="buyer-browse-heading">
@@ -952,7 +1391,9 @@ function BuyerDashboard() {
                 <p>
                   <strong>{filteredListings.length}</strong> materials found
                 </p>
-                <button onClick={fetchListings}>Refresh</button>
+                <button onClick={() => fetchListings()}>
+                  Refresh
+                </button>
               </div>
 
               {loading && (
@@ -964,7 +1405,7 @@ function BuyerDashboard() {
               {error && (
                 <div className="buyer-error">
                   {error}
-                  <button onClick={fetchListings}>Retry</button>
+                  <button onClick={() => fetchListings()}>Retry</button>
                 </div>
               )}
 
@@ -997,169 +1438,261 @@ function BuyerDashboard() {
             </div>
           )}
 
-         
 
-          {/* MY REQUESTS */}
-          {activePage === "requests" && (
-            <div className="buyer-placeholder">
-              <ClipboardList size={35} />
-              <h2>My Exchange Requests</h2>
+{/* MY REQUESTS */}
 
-              {requestSuccess && (
-                <p style={{ color: "#23834b", fontWeight: "700" }}>
-                  {requestSuccess}
+{activePage === "requests" && (
+  <div className="buyer-placeholder">
+    <ClipboardList size={35} />
+    <h2>My Exchange Requests</h2>
+
+    {requestSuccess && (
+      <p style={{ color: "#23834b", fontWeight: "700" }}>
+        {requestSuccess}
+      </p>
+    )}
+
+    <p>You have {visibleRequests.length} exchange requests.</p>
+
+    {visibleRequests.length > 0 ? (
+      <div className="buyer-requests-list">
+        {visibleRequests.map((request) => {
+          const isCountered = request.status === "COUNTERED";
+
+          const counterQty = request.counterOfferQty;
+          const counterPrice = request.counterOfferPrice;
+
+          const counterTotal =
+            counterQty != null && counterPrice != null
+              ? Number(counterQty) * Number(counterPrice)
+              : null;
+
+          return (
+            <div className="buyer-request-item" key={request.id}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "10px"
+                }}
+              >
+                <strong>Request #{request.id}</strong>
+
+                <span
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "20px",
+                    fontSize: "12px",
+                    fontWeight: "700",
+                    background:
+                      request.status === "ACCEPTED" ||
+                      request.status === "COUNTER_ACCEPTED"
+                        ? "#dcfce7"
+                        : request.status === "REJECTED"
+                        ? "#fee2e2"
+                        : request.status === "PENDING"
+                        ? "#fef3c7"
+                        : isCountered
+                        ? "#dbeafe"
+                        : "#e5e7eb",
+                    color:
+                      request.status === "ACCEPTED" ||
+                      request.status === "COUNTER_ACCEPTED"
+                        ? "#166534"
+                        : request.status === "REJECTED"
+                        ? "#b42318"
+                        : request.status === "PENDING"
+                        ? "#92400e"
+                        : isCountered
+                        ? "#1d4ed8"
+                        : "#374151"
+                  }}
+                >
+                  {request.status}
+                </span>
+              </div>
+
+              <p>
+                <strong>Listing ID:</strong> {request.listingId}
+              </p>
+
+              <p>
+                <strong>Requested Quantity:</strong>{" "}
+                {request.requestedQty}
+              </p>
+
+              {request.buyerOfferPrice != null && (
+                <p>
+                  <strong>Your Proposed Price:</strong>{" "}
+                  ₹{Number(request.buyerOfferPrice).toFixed(2)} per unit
                 </p>
               )}
 
-              <p>You have {requests.length} exchange requests.</p>
-
-              {requests.length > 0 ? (
-                <div className="buyer-requests-list">
-                  {requests.map((request) => (
-                    <div className="buyer-request-item" key={request.id}>
-                      <div
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          flexWrap: "wrap",
-                          gap: "10px"
-                        }}
-                      >
-                        <strong>Request #{request.id}</strong>
-
-                        <span
-                          style={{
-                            padding: "6px 12px",
-                            borderRadius: "20px",
-                            fontSize: "12px",
-                            fontWeight: "700",
-                            background:
-                              request.status === "ACCEPTED"
-                                ? "#dcfce7"
-                                : request.status === "REJECTED"
-                                ? "#fee2e2"
-                                : request.status === "PENDING"
-                                ? "#fef3c7"
-                                : "#e5e7eb",
-                            color:
-                              request.status === "ACCEPTED"
-                                ? "#166534"
-                                : request.status === "REJECTED"
-                                ? "#b42318"
-                                : request.status === "PENDING"
-                                ? "#92400e"
-                                : "#374151"
-                          }}
-                        >
-                          {request.status}
-                        </span>
-                      </div>
-
-                      <p>
-                        <strong>Listing ID:</strong> {request.listingId}
-                      </p>
-
-                      <p>
-                        <strong>Requested Quantity:</strong>{" "}
-                        {request.requestedQty}
-                      </p>
-
-                      {request.proposedTerms && (
-                        <p>
-                          <strong>Proposed Terms:</strong>{" "}
-                          {request.proposedTerms}
-                        </p>
-                      )}
-
-                      <p>
-                        <strong>Submitted:</strong>{" "}
-                        {request.createdAt
-                          ? new Date(request.createdAt).toLocaleString()
-                          : "Not available"}
-                      </p>
-
-                      {request.status === "REJECTED" && (
-                        <div
-                          style={{
-                            marginTop: "14px",
-                            padding: "15px",
-                            background: "#fff3f2",
-                            border: "1px solid #f0ceca",
-                            borderRadius: "10px",
-                            textAlign: "left",
-                            width: "100%",
-                            boxSizing: "border-box"
-                          }}
-                        >
-                          <div
-                            style={{
-                              display: "flex",
-                              alignItems: "center",
-                              gap: "8px",
-                              color: "#b42318",
-                              fontWeight: "700",
-                              marginBottom: "8px"
-                            }}
-                          >
-                            <Flag size={17} />
-                            Supplier's Rejection Reason
-                          </div>
-
-                          <p
-                            style={{
-                              color: "#654545",
-                              lineHeight: "1.6",
-                              margin: 0
-                            }}
-                          >
-                            {request.rejectionReason ||
-                              "The supplier did not provide a rejection reason."}
-                          </p>
-                        </div>
-                      )}
-
-                      {request.status === "ACCEPTED" && (
-                        <p
-                          style={{
-                            marginTop: "12px",
-                            color: "#237344",
-                            fontWeight: "600"
-                          }}
-                        >
-                          <CheckCircle2 size={16} />
-                          {" "}Your request has been accepted by the supplier.
-                        </p>
-                      )}
-
-                      {request.status === "PENDING" && (
-                        <p
-                          style={{
-                            marginTop: "12px",
-                            color: "#946200",
-                            fontWeight: "600"
-                          }}
-                        >
-                          <Clock size={16} />
-                          {" "}Waiting for supplier response.
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p>No requests submitted yet.</p>
+              {request.proposedTerms && (
+                <p>
+                  <strong>Your Proposed Terms:</strong>{" "}
+                  {request.proposedTerms}
+                </p>
               )}
 
-              <button onClick={goToBrowse}>
-                Browse Materials
-              </button>
+              <p>
+                <strong>Submitted:</strong>{" "}
+                {request.createdAt
+                  ? new Date(request.createdAt).toLocaleString()
+                  : "Not available"}
+              </p>
+
+{/* SUPPLIER COUNTER-OFFER */}
+
+{String(request.status || "").toUpperCase() === "COUNTERED" && (
+  <div
+    style={{
+      marginTop: "16px",
+      padding: "16px",
+      background: "#eff6ff",
+      border: "1px solid #bfdbfe",
+      borderRadius: "12px",
+      textAlign: "left",
+      width: "100%",
+      boxSizing: "border-box"
+    }}
+  >
+    <h3 style={{ color: "#1d4ed8", marginTop: 0, marginBottom: "12px" }}>
+      Supplier's Counter-Offer
+    </h3>
+
+    {counterQty != null && (
+      <p><strong>New Quantity:</strong> {counterQty}</p>
+    )}
+
+    {counterPrice != null && (
+      <p>
+        <strong>New Price:</strong>{" "}
+        ₹{Number(counterPrice).toFixed(2)} per unit
+      </p>
+    )}
+
+    {counterTotal != null && (
+      <p>
+        <strong>Total Counter-Offer:</strong>{" "}
+        ₹{counterTotal.toLocaleString("en-IN", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        })}
+      </p>
+    )}
+
+    {request.counterOfferTerms && (
+      <p><strong>Supplier's Terms:</strong> {request.counterOfferTerms}</p>
+    )}
+
+    <p style={{ color: "#1e40af", fontWeight: "600", marginTop: "12px" }}>
+      Please review the supplier's revised offer.
+    </p>
+
+    <button
+      type="button"
+      onClick={() => handleAcceptCounterOffer(request.id)}
+      disabled={!!acceptingCounter[request.id]}
+      style={{
+        width: "100%",
+        padding: "12px",
+        marginTop: "8px",
+        border: "none",
+        borderRadius: "8px",
+        background: acceptingCounter[request.id] ? "#86b99a" : "#23834b",
+        color: "#fff",
+        fontWeight: "700",
+        cursor: acceptingCounter[request.id] ? "not-allowed" : "pointer"
+      }}
+    >
+      {acceptingCounter[request.id] ? "Accepting..." : "Accept Counter-Offer"}
+    </button>
+
+    <button
+      type="button"
+      onClick={() => handleRejectCounterOffer(request.id)}
+      disabled={!!rejectingCounter[request.id]}
+      style={{
+        width: "100%",
+        padding: "12px",
+        marginTop: "9px",
+        border: "1px solid #dc2626",
+        borderRadius: "8px",
+        background: "#fff",
+        color: "#b42318",
+        fontWeight: "700",
+        cursor: rejectingCounter[request.id] ? "not-allowed" : "pointer"
+      }}
+    >
+      {rejectingCounter[request.id] ? "Rejecting..." : "Reject Counter-Offer"}
+    </button>
+  </div>
+)}
+
+
+              {/* REJECTION MESSAGE */}
+
+              {request.status === "REJECTED" && (
+                <div
+                  style={{
+                    marginTop: "14px",
+                    padding: "15px",
+                    background: "#fff3f2",
+                    border: "1px solid #f0ceca",
+                    borderRadius: "10px",
+                    textAlign: "left",
+                    width: "100%",
+                    boxSizing: "border-box"
+                  }}
+                >
+                  <strong style={{ color: "#b42318" }}>
+                    Supplier's Rejection Reason
+                  </strong>
+
+                  <p style={{ color: "#654545", lineHeight: "1.6" }}>
+                    {request.rejectionReason ||
+                      "The supplier did not provide a rejection reason."}
+                  </p>
+                </div>
+              )}
+
+              {request.status === "ACCEPTED" && (
+                <p style={{ marginTop: "12px", color: "#237344", fontWeight: "600" }}>
+                  <CheckCircle2 size={16} /> Your request has been accepted by the supplier.
+                </p>
+              )}
+
+              {request.status === "COUNTER_ACCEPTED" && (
+                <p style={{ marginTop: "12px", color: "#237344", fontWeight: "600" }}>
+                  <CheckCircle2 size={16} /> You accepted the supplier's counter-offer.
+                  Your exchange can now proceed.
+                </p>
+              )}
+
+              {request.status === "PENDING" && (
+                <p style={{ marginTop: "12px", color: "#946200", fontWeight: "600" }}>
+                  <Clock size={16} /> Waiting for supplier response.
+                </p>
+              )}
             </div>
-          )}
+          );
+        })}
+      </div>
+    ) : (
+      <p>No requests submitted yet.</p>
+    )}
+
+    <button onClick={goToBrowse}>
+      Browse Materials
+    </button>
+  </div>
+)}
 
           {/* MY EXCHANGES */}
 
-          {/* MY EXCHANGES */}
           {activePage === "exchanges" && (
             <div className="buyer-exchanges-page">
               <div className="buyer-exchanges-heading">
@@ -1190,7 +1723,7 @@ function BuyerDashboard() {
               {exchangesError && (
                 <div className="buyer-error">
                   {exchangesError}
-                  <button onClick={fetchExchanges}>Retry</button>
+                  <button onClick={() => fetchExchanges()}>Retry</button>
                 </div>
               )}
 
@@ -1300,12 +1833,35 @@ function BuyerDashboard() {
                                 <strong>#{exchange.requestId}</strong>
                               </div>
 
-                              <div>
-                                <span>Agreed Quantity</span>
-                                <strong>
-                                  {exchange.agreedQty} {listing?.unit || ""}
-                                </strong>
-                              </div>
+                             <div>
+                              <span>Agreed Quantity</span>
+                              <strong>
+                                {exchange.agreedQty} {listing?.unit || ""}
+                              </strong>
+                            </div>
+
+                            <div>
+                              <span>Agreed Price / Unit</span>
+                              <strong>
+                                {exchange.agreedPricePerUnit !== null &&
+                                exchange.agreedPricePerUnit !== undefined
+                                  ? `₹${formatCurrency(exchange.agreedPricePerUnit)}`
+                                  : "Not available"}
+                              </strong>
+                            </div>
+
+                            <div>
+                              <span>Total Exchange Value</span>
+                              <strong>
+                                {exchange.agreedPricePerUnit !== null &&
+                                exchange.agreedPricePerUnit !== undefined
+                                  ? `₹${formatCurrency(
+                                      Number(exchange.agreedQty) *
+                                      Number(exchange.agreedPricePerUnit)
+                                    )}`
+                                  : "Not available"}
+                              </strong>
+                            </div>
 
                               <div>
                                 <span>Supplier Listing</span>
@@ -1351,99 +1907,411 @@ function BuyerDashboard() {
                                 </p>
                               </div>
                             </div>
+                            {/* BUYER EXCHANGE ACTIONS */}
 
-                            {(status === "SCHEDULED" ||
-                              status === "COMPLETED") && (
-                              <div className="buyer-handover-section">
-                                <h4>Handover Confirmation</h4>
+{status === "SCHEDULED" && !myConfirmation && !supplierConfirmation && (
+  <div style={{
+    marginTop: "18px",
+    padding: "16px",
+    border: "1px solid #dce8df",
+    borderRadius: "12px",
+    background: "#f8fbf8"
+  }}>
+    <h4 style={{ marginTop: 0 }}>Pickup Schedule Changes</h4>
 
-                                {myConfirmation ? (
-                                  <div className="buyer-handover-confirmed">
-                                    <CheckCircle2 size={18} />
-                                    You have confirmed receiving the material.
-                                    <p>
-                                      Confirmed quantity:{" "}
-                                      {myConfirmation.confirmedQty}{" "}
-                                      {listing?.unit || ""}
-                                    </p>
-                                  </div>
-                                ) : status === "SCHEDULED" ? (
-                                  <form
-                                    className="buyer-handover-form"
-                                    onSubmit={(e) => {
-                                      e.preventDefault();
-                                      handleHandoverConfirm(exchange.id);
-                                    }}
-                                  >
-                                    <p>
-                                      After receiving the material, confirm
-                                      the actual quantity received.
-                                    </p>
+    {/* RESCHEDULE STATUS */}
 
-                                    <label>Quantity Received</label>
-                                    <input
-                                      type="number"
-                                      min="0.01"
-                                      max={exchange.agreedQty}
-                                      step="0.01"
-                                      placeholder="Enter received quantity"
-                                      value={
-                                        handoverForms[exchange.id]
-                                          ?.confirmedQty || ""
-                                      }
-                                      onChange={(e) =>
-                                        setHandoverForms((prev) => ({
-                                          ...prev,
-                                          [exchange.id]: {
-                                            ...prev[exchange.id],
-                                            confirmedQty: e.target.value
-                                          }
-                                        }))
-                                      }
-                                      required
-                                    />
+    {exchange.rescheduleStatus && (
+      <div style={{
+        padding: "10px",
+        marginBottom: "12px",
+        borderRadius: "8px",
+        background:
+          exchange.rescheduleStatus === "APPROVED"
+            ? "#dcfce7"
+            : exchange.rescheduleStatus === "REJECTED"
+            ? "#fee2e2"
+            : "#fef3c7"
+      }}>
+        <strong>
+          Reschedule: {exchange.rescheduleStatus}
+        </strong>
 
-                                    <label>Proof URL (Optional)</label>
-                                    <input
-                                      type="url"
-                                      maxLength="500"
-                                      placeholder="Paste image proof URL"
-                                      value={
-                                        handoverForms[exchange.id]
-                                          ?.proofUrl || ""
-                                      }
-                                      onChange={(e) =>
-                                        setHandoverForms((prev) => ({
-                                          ...prev,
-                                          [exchange.id]: {
-                                            ...prev[exchange.id],
-                                            proofUrl: e.target.value
-                                          }
-                                        }))
-                                      }
-                                    />
+        {exchange.rescheduleRequestedSlot && (
+          <p>
+            Requested time:{" "}
+            {new Date(exchange.rescheduleRequestedSlot).toLocaleString()}
+          </p>
+        )}
 
-                                    <button
-                                      type="submit"
-                                      disabled={
-                                        !!handoverSubmitting[exchange.id]
-                                      }
-                                    >
-                                      {handoverSubmitting[exchange.id]
-                                        ? "Submitting..."
-                                        : "Confirm Handover"}
-                                    </button>
-                                  </form>
+        {exchange.rescheduleReason && (
+          <p>Reason: {exchange.rescheduleReason}</p>
+        )}
+      </div>
+    )}
+
+    {!["PENDING", "APPROVED"].includes(
+      String(exchange.rescheduleStatus || "").toUpperCase()
+    ) && (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleRequestReschedule(exchange.id);
+        }}
+        style={{ display: "grid", gap: "10px" }}
+      >
+        <label>Request a New Pickup Date and Time</label>
+
+        <input
+          type="datetime-local"
+          value={
+            rescheduleForms[exchange.id]?.requestedPickupSlot || ""
+          }
+          onChange={(e) =>
+            setRescheduleForms((prev) => ({
+              ...prev,
+              [exchange.id]: {
+                ...prev[exchange.id],
+                requestedPickupSlot: e.target.value
+              }
+            }))
+          }
+          required
+        />
+
+        <label>Reason for Rescheduling</label>
+
+        <textarea
+          rows="3"
+          placeholder="Explain why you need a different pickup time..."
+          value={rescheduleForms[exchange.id]?.reason || ""}
+          onChange={(e) =>
+            setRescheduleForms((prev) => ({
+              ...prev,
+              [exchange.id]: {
+                ...prev[exchange.id],
+                reason: e.target.value
+              }
+            }))
+          }
+          required
+        />
+
+        <button
+          type="submit"
+          disabled={!!rescheduleSubmitting[exchange.id]}
+          style={{
+            padding: "11px",
+            border: "none",
+            borderRadius: "8px",
+            background: "#2563eb",
+            color: "white",
+            fontWeight: "700",
+            cursor: "pointer"
+          }}
+        >
+          {rescheduleSubmitting[exchange.id]
+            ? "Sending..."
+            : "Request Reschedule"}
+        </button>
+      </form>
+    )}
+
+    <hr style={{ margin: "18px 0", borderColor: "#dce8df" }} />
+
+    {/* CANCELLATION STATUS */}
+
+    {exchange.cancellationStatus && (
+      <div style={{
+        padding: "10px",
+        marginBottom: "12px",
+        borderRadius: "8px",
+        background:
+          exchange.cancellationStatus === "APPROVED"
+            ? "#dcfce7"
+            : exchange.cancellationStatus === "REJECTED"
+            ? "#fee2e2"
+            : "#fef3c7"
+      }}>
+        <strong>
+          Cancellation: {exchange.cancellationStatus}
+        </strong>
+
+        {exchange.cancellationReason && (
+          <p>Reason: {exchange.cancellationReason}</p>
+        )}
+      </div>
+    )}
+
+    {!exchange.cancellationStatus && (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          handleRequestCancellation(exchange.id);
+        }}
+        style={{ display: "grid", gap: "10px" }}
+      >
+        <label>Reason for Cancellation</label>
+
+        <textarea
+          rows="3"
+          placeholder="Explain why you need to cancel this exchange..."
+          value={cancellationForms[exchange.id]?.reason || ""}
+          onChange={(e) =>
+            setCancellationForms((prev) => ({
+              ...prev,
+              [exchange.id]: {
+                reason: e.target.value
+              }
+            }))
+          }
+          required
+        />
+
+        <button
+          type="submit"
+          disabled={!!cancellationSubmitting[exchange.id]}
+          style={{
+            padding: "11px",
+            border: "1px solid #dc2626",
+            borderRadius: "8px",
+            background: "#fff",
+            color: "#b42318",
+            fontWeight: "700",
+            cursor: "pointer"
+          }}
+        >
+          {cancellationSubmitting[exchange.id]
+            ? "Sending..."
+            : "Request Cancellation"}
+        </button>
+      </form>
+    )}
+  </div>
+)}
+                                {/* SUPPLIER COUNTER-OFFER */}
+
+{String(request.status || "").toUpperCase() === "COUNTERED" && (
+  <div
+    style={{
+      marginTop: "16px",
+      padding: "16px",
+      background: "#eff6ff",
+      border: "1px solid #bfdbfe",
+      borderRadius: "12px",
+      textAlign: "left",
+      width: "100%",
+      boxSizing: "border-box"
+    }}
+  >
+    {/* Keep your existing counter-offer heading and details here */}
+
+    {/* Keep your existing Accept Counter-Offer button here */}
+
+    <button
+      type="button"
+      onClick={() => handleRejectCounterOffer(request.id)}
+      disabled={!!rejectingCounter[request.id]}
+      style={{
+        width: "100%",
+        padding: "12px",
+        marginTop: "9px",
+        border: "1px solid #dc2626",
+        borderRadius: "8px",
+        background: "#fff",
+        color: "#b42318",
+        fontWeight: "700",
+        cursor: rejectingCounter[request.id] ? "not-allowed" : "pointer"
+      }}
+    >
+      {rejectingCounter[request.id]
+        ? "Rejecting..."
+        : "Reject Counter-Offer"}
+     </button>
+  </div>
+)}
+
+{(status === "SCHEDULED" ||
+  status === "COMPLETED") && (
+  <div className="buyer-handover-section">
+    <h4>Handover Confirmation</h4>
+                          
+                               
+{myConfirmation ? (
+  <div className="buyer-handover-confirmed">
+    <CheckCircle2 size={18} />
+    You have confirmed receiving the material.
+
+    <p>
+      Confirmed quantity:{" "}
+      {myConfirmation.confirmedQty}{" "}
+      {listing?.unit || ""}
+    </p>
+
+    {myConfirmation.proofUrl && (
+      <div className="buyer-saved-handover-photo">
+        <span>Your Handover Photo</span>
+        <a
+          href={myConfirmation.proofUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <img
+            src={myConfirmation.proofUrl}
+            alt="Your handover proof"
+          />
+        </a>
+      </div>
+    )}
+  </div>
+) : status === "SCHEDULED" ? (
+
+                                 
+<form
+  className="buyer-handover-form"
+  onSubmit={(e) => {
+    e.preventDefault();
+    handleHandoverConfirm(exchange.id);
+  }}
+>
+  <p>
+    After receiving the material, confirm
+    the actual quantity received.
+  </p>
+
+  <label>Quantity Received</label>
+  <input
+    type="number"
+    min="0.01"
+    max={exchange.agreedQty}
+    step="0.01"
+    placeholder="Enter received quantity"
+    value={
+      handoverForms[exchange.id]?.confirmedQty || ""
+    }
+    onChange={(e) =>
+      setHandoverForms((prev) => ({
+        ...prev,
+        [exchange.id]: {
+          ...prev[exchange.id],
+          confirmedQty: e.target.value
+        }
+      }))
+    }
+    required
+  />
+
+  <div className="buyer-handover-photo">
+    <label htmlFor={`handover-photo-${exchange.id}`}>
+      Upload Handover Photo (Optional)
+    </label>
+
+    <input
+      id={`handover-photo-${exchange.id}`}
+      type="file"
+      accept="image/*"
+      onChange={(e) => {
+        const file = e.target.files?.[0];
+
+        if (!file) return;
+
+        if (!file.type.startsWith("image/")) {
+          setHandoverMessages((prev) => ({
+            ...prev,
+            [exchange.id]: {
+              type: "error",
+              text: "Please select a valid image."
+            }
+          }));
+          e.target.value = "";
+          return;
+        }
+
+        setHandoverFiles((prev) => ({
+          ...prev,
+          [exchange.id]: file
+        }));
+
+        setHandoverPreviews((prev) => ({
+          ...prev,
+          [exchange.id]: URL.createObjectURL(file)
+        }));
+      }}
+    />
+
+    {handoverPreviews[exchange.id] && (
+      <div className="buyer-handover-preview">
+        <img
+          src={handoverPreviews[exchange.id]}
+          alt="Handover photo preview"
+        />
+
+        <button
+          type="button"
+          onClick={() => {
+            setHandoverFiles((prev) => ({
+              ...prev,
+              [exchange.id]: null
+            }));
+
+            setHandoverPreviews((prev) => ({
+              ...prev,
+              [exchange.id]: ""
+            }));
+
+            const input = document.getElementById(
+              `handover-photo-${exchange.id}`
+            );
+
+            if (input) input.value = "";
+          }}
+        >
+          Remove Photo
+        </button>
+      </div>
+    )}
+  </div>
+
+  <button
+    type="submit"
+    disabled={!!handoverSubmitting[exchange.id]}
+  >
+    {handoverSubmitting[exchange.id]
+      ? "Submitting..."
+      : "Confirm Handover"}
+  </button>
+</form>
+
                                 ) : null}
 
-                                {supplierConfirmation && (
-                                  <p className="buyer-other-confirmation">
-                                    <CheckCircle2 size={16} />
-                                    Supplier confirmed:{" "}
-                                    {supplierConfirmation.confirmedQty}{" "}
-                                    {listing?.unit || ""}
-                                  </p>
-                                )}
+                                
+{supplierConfirmation && (
+  <div className="buyer-other-confirmation">
+    <p>
+      <CheckCircle2 size={16} />
+      Supplier confirmed:{" "}
+      {supplierConfirmation.confirmedQty}{" "}
+      {listing?.unit || ""}
+    </p>
+
+    {supplierConfirmation.proofUrl && (
+      <div className="buyer-saved-handover-photo">
+        <span>Supplier's Handover Photo</span>
+        <a
+          href={supplierConfirmation.proofUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          <img
+            src={supplierConfirmation.proofUrl}
+            alt="Supplier handover proof"
+          />
+        </a>
+      </div>
+    )}
+  </div>
+)}
+
 
                                 {buyerConfirmation && !myConfirmation && (
                                   <p className="buyer-other-confirmation">
@@ -1502,6 +2370,7 @@ function BuyerDashboard() {
           )}
 
           {/* MY REPORTS */}
+
           {activePage === "reports" && (
             <div className="buyer-reports-page">
               <div className="buyer-exchanges-heading">
@@ -1514,7 +2383,7 @@ function BuyerDashboard() {
 
                 <button
                   className="buyer-refresh-exchanges"
-                  onClick={fetchMyReports}
+                  onClick={() => fetchMyReports()}
                   disabled={reportsLoading}
                 >
                   <RefreshCw size={16} />
@@ -1529,7 +2398,7 @@ function BuyerDashboard() {
               {reportsError && (
                 <div className="buyer-error">
                   {reportsError}
-                  <button onClick={fetchMyReports}>Retry</button>
+                  <button onClick={() => fetchMyReports()}>Retry</button>
                 </div>
               )}
 
@@ -1672,6 +2541,7 @@ function BuyerDashboard() {
           )}
 
           {/* NOTIFICATIONS */}
+
           {activePage === "notifications" && (
             <div className="buyer-notifications-page">
               <div className="buyer-notifications-heading">
@@ -1684,7 +2554,7 @@ function BuyerDashboard() {
 
                 <button
                   className="buyer-refresh-exchanges"
-                  onClick={fetchNotifications}
+                  onClick={() => fetchNotifications()}
                   disabled={notificationsLoading}
                 >
                   <RefreshCw
@@ -1699,17 +2569,22 @@ function BuyerDashboard() {
                 </button>
               </div>
 
-              <div className="buyer-notification-summary">
-                <div>
-                  <strong>{notifications.length}</strong>
-                  <span>Total Notifications</span>
-                </div>
+            <div className="buyer-notification-summary">
+  <div className="buyer-notification-stat-card">
+    <span className="buyer-notification-summary-label">TOTAL</span>
+    <strong>{notifications.length}</strong>
+  </div>
 
-                <div>
-                  <strong>{unreadCount}</strong>
-                  <span>Unread Notifications</span>
-                </div>
-              </div>
+  <div className="buyer-notification-stat-card">
+    <span className="buyer-notification-summary-label">UNREAD</span>
+    <strong>{unreadCount}</strong>
+  </div>
+
+  <div className="buyer-notification-stat-card">
+    <span className="buyer-notification-summary-label">READ</span>
+    <strong>{notifications.length - unreadCount}</strong>
+  </div>
+</div>
 
               {notificationsLoading && (
                 <p className="buyer-message">
@@ -1720,7 +2595,9 @@ function BuyerDashboard() {
               {notificationError && (
                 <div className="buyer-error">
                   {notificationError}
-                  <button onClick={fetchNotifications}>Retry</button>
+                  <button onClick={() => fetchNotifications()}>
+                    Retry
+                  </button>
                 </div>
               )}
 
@@ -1741,88 +2618,136 @@ function BuyerDashboard() {
                 !notificationError &&
                 notifications.length > 0 && (
                   <div className="buyer-notification-list">
-                    {notifications.map((notification) => (
-                      <div
-                        key={notification.id}
-                        className={
-                          notification.isRead
-                            ? "buyer-notification-card read"
-                            : "buyer-notification-card unread"
-                        }
-                      >
-                        <div className="buyer-notification-icon">
-                          {notification.isRead ? (
-                            <Bell size={20} />
-                          ) : (
-                            <BellRing size={20} />
-                          )}
-                        </div>
+                
+{notifications.map((notification) => (
+  <div
+    key={notification.id}
+    className={`notification-card ${
+      notification.isRead ? "read" : "unread"
+    }`}
+  >
+    <div className="notification-card-icon">
+      {notification.isRead ? (
+        <Bell size={20} />
+      ) : (
+        <BellRing size={20} />
+      )}
+    </div>
 
-                        <div className="buyer-notification-content">
-                          <div className="buyer-notification-top">
-                            <strong>
-                              {(notification.type || "UPDATE")
-                                .replaceAll("_", " ")}
-                            </strong>
+    <div className="notification-card-content">
+      <div className="notification-card-top">
+        <strong className="notification-type">
+          {(notification.type || "UPDATE").replaceAll("_", " ")}
+        </strong>
 
-                            {!notification.isRead && (
-                              <span className="buyer-unread-label">
-                                NEW
-                              </span>
-                            )}
-                          </div>
+        {!notification.isRead && (
+          <span className="unread-label">NEW</span>
+        )}
+      </div>
 
-                          <p>{notification.message}</p>
+      <p className="notification-message">
+        {notification.message}
+      </p>
 
-                          <span className="buyer-notification-date">
-                            {notification.createdAt
-                              ? new Date(
-                                  notification.createdAt
-                                ).toLocaleString()
-                              : "Date unavailable"}
-                          </span>
-                        </div>
+      <span className="notification-date">
+        {notification.createdAt
+          ? new Date(notification.createdAt).toLocaleString()
+          : "Date unavailable"}
+      </span>
+    </div>
 
-                        <div className="buyer-notification-action">
-                          {notification.isRead ? (
-                            <span className="buyer-already-read">
-                              <CheckCircle2 size={15} />
-                              Read
-                            </span>
-                          ) : (
-                            <button
-                              onClick={() =>
-                                handleMarkAsRead(notification.id)
-                              }
-                              disabled={!!markingRead[notification.id]}
-                            >
-                              {markingRead[notification.id]
-                                ? "Updating..."
-                                : "Mark as read"}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+    <div className="notification-card-action">
+      {notification.isRead ? (
+        <span className="already-read">
+          <CheckCircle2 size={16} />
+          Read
+        </span>
+      ) : (
+        <button
+          className="mark-read-button"
+          onClick={() => handleMarkAsRead(notification.id)}
+          disabled={!!markingRead[notification.id]}
+          title="Mark as read"
+        >
+          <CheckCircle2 size={17} />
+          {markingRead[notification.id]
+            ? "Saving..."
+            : "Mark as read"}
+        </button>
+      )}
+    </div>
+  </div>
+))}
+
                   </div>
                 )}
             </div>
           )}
 
           {/* PROFILE */}
-          {activePage === "profile" && (
-            <div className="buyer-placeholder">
-              <UserRound size={35} />
-              <h2>Buyer Profile</h2>
-              <p>Name: {userName}</p>
-              <p>User ID: {userId || "Not available"}</p>
-              <p>Role: Buyer</p>
-            </div>
-          )}
+
+          {/* PROFILE */}
+
+{activePage === "profile" && (
+  <div className="buyer-profile-page">
+    <div className="buyer-profile-heading">
+      <div>
+        <h2>Account Information</h2>
+        <p>View your ReLoop Market account details.</p>
+      </div>
+      <UserRound size={32} />
+    </div>
+
+    <div className="buyer-profile-card">
+      <div className="buyer-profile-cover">
+        <div className="buyer-profile-avatar">
+          {userName.charAt(0).toUpperCase()}
+        </div>
+      </div>
+
+      <div className="buyer-profile-intro">
+        <h2>{userName}</h2>
+        <span className="buyer-profile-role">
+          <UserRound size={14} />
+          Buyer Account
+        </span>
+        <p>Member of the ReLoop Market community</p>
+      </div>
+
+      <div className="buyer-profile-divider"></div>
+
+      <div className="buyer-profile-details">
+        <div className="buyer-profile-detail">
+          <span>Full Name</span>
+          <strong>{userName}</strong>
+        </div>
+
+        <div className="buyer-profile-detail">
+          <span>User ID</span>
+          <strong>{userId || "Not available"}</strong>
+        </div>
+
+        <div className="buyer-profile-detail">
+          <span>Account Role</span>
+          <strong>Buyer</strong>
+        </div>
+
+        <div className="buyer-profile-detail">
+          <span>Account Status</span>
+          <strong className="buyer-profile-status">
+            <CheckCircle2 size={15} />
+            Active Session
+          </strong>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
         </section>
       </main>
 
       {/* REQUEST MODAL */}
+
       {selectedListing && (
         <div className="buyer-modal-overlay">
           <div className="buyer-request-modal">
@@ -1879,8 +2804,23 @@ function BuyerDashboard() {
                 onChange={(e) => setRequestedQty(e.target.value)}
                 required
               />
-
-              {/* LIVE ESTIMATED COST */}
+{selectedListing.isPriceNegotiable === true && (
+  <>
+    <label htmlFor="proposedPrice">
+      Your Proposed Price per Unit (₹)
+    </label>
+    <input
+      id="proposedPrice"
+      type="number"
+      min="0.01"
+      step="0.01"
+      placeholder="Enter your proposed price"
+      value={proposedPrice}
+      onChange={(e) => setProposedPrice(e.target.value)}
+      required
+    />
+  </>
+)}
               {estimatedCost !== null && (
                 <div className="buyer-estimated-cost">
                   <span>Estimated Material Cost</span>
@@ -1959,6 +2899,7 @@ function BuyerDashboard() {
       )}
 
       {/* REPORT MODAL */}
+
       {reportListing && (
         <div
           className="buyer-modal-overlay"
@@ -2064,6 +3005,7 @@ function BuyerDashboard() {
       )}
 
       {/* REPORT SUCCESS MESSAGE */}
+
       {reportMessage && (
         <div className="buyer-report-toast">
           <strong>
@@ -2080,7 +3022,45 @@ function BuyerDashboard() {
   );
 }
 
+
 function MaterialCard({ listing, onRequest, onReport }) {
+  const [images, setImages] = useState([]);
+  const [imageLoading, setImageLoading] = useState(true);
+  const [currentImage, setCurrentImage] = useState(0);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const fetchListingImages = async () => {
+      try {
+        const response = await api.get(
+          `/listing-images/listing/${listing.id}`
+        );
+
+        if (isMounted) {
+          setImages(
+            Array.isArray(response.data) ? response.data : []
+          );
+        }
+      } catch (error) {
+        console.error(
+          `Unable to load images for listing ${listing.id}:`,
+          error
+        );
+      } finally {
+        if (isMounted) {
+          setImageLoading(false);
+        }
+      }
+    };
+
+    fetchListingImages();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [listing.id]);
+
   const hasPrice =
     listing.pricePerUnit !== null &&
     listing.pricePerUnit !== undefined &&
@@ -2099,8 +3079,119 @@ function MaterialCard({ listing, onRequest, onReport }) {
 
   return (
     <div className="buyer-listing-card">
-      <div className="buyer-listing-icon">
-        <Package size={27} />
+
+      {/* SUPPLIER UPLOADED IMAGES */}
+
+      <div
+        style={{
+          width: "100%",
+          height: "190px",
+          background: "#f0f4f0",
+          borderRadius: "12px",
+          overflow: "hidden",
+          position: "relative",
+          marginBottom: "16px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center"
+        }}
+      >
+        {imageLoading ? (
+          <span style={{ color: "#718078" }}>
+            Loading images...
+          </span>
+        ) : images.length > 0 ? (
+          <>
+            <img
+              src={images[currentImage]?.fileUrl}
+              alt={listing.description || listing.category}
+              onError={(e) => {
+                e.currentTarget.style.display = "none";
+              }}
+              style={{
+                width: "100%",
+                height: "100%",
+                objectFit: "cover"
+              }}
+            />
+
+            {images.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentImage((prev) =>
+                      prev === 0 ? images.length - 1 : prev - 1
+                    )
+                  }
+                  style={{
+                    position: "absolute",
+                    left: "8px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    border: "none",
+                    borderRadius: "50%",
+                    background: "#ffffffdd",
+                    padding: "8px",
+                    cursor: "pointer"
+                  }}
+                >
+                  ‹
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentImage((prev) =>
+                      (prev + 1) % images.length
+                    )
+                  }
+                  style={{
+                    position: "absolute",
+                    right: "8px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    border: "none",
+                    borderRadius: "50%",
+                    background: "#ffffffdd",
+                    padding: "8px",
+                    cursor: "pointer"
+                  }}
+                >
+                  ›
+                </button>
+
+                <span
+                  style={{
+                    position: "absolute",
+                    bottom: "8px",
+                    right: "10px",
+                    background: "#000000aa",
+                    color: "white",
+                    padding: "4px 9px",
+                    borderRadius: "12px",
+                    fontSize: "12px"
+                  }}
+                >
+                  {currentImage + 1}/{images.length}
+                </span>
+              </>
+            )}
+          </>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: "8px",
+              color: "#819087"
+            }}
+          >
+            <Package size={35} />
+            <span>No image available</span>
+          </div>
+        )}
       </div>
 
       <span className="buyer-category-tag">
@@ -2109,7 +3200,6 @@ function MaterialCard({ listing, onRequest, onReport }) {
 
       <h3>{listing.description || listing.category}</h3>
 
-      {/* MATERIAL PRICE */}
       <div className="buyer-material-price">
         <span>Material Price</span>
 
@@ -2145,7 +3235,9 @@ function MaterialCard({ listing, onRequest, onReport }) {
 
       <div className="buyer-listing-details">
         <span>Condition</span>
-        <strong>{listing.condition || "Not specified"}</strong>
+        <strong>
+          {listing.conditionGrade || listing.condition || "Not specified"}
+        </strong>
       </div>
 
       <div className="buyer-listing-details">
